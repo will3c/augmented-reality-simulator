@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SYS840 - AR Physical Simulator Dashboard</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <link href="[suspicious link removed]" rel="stylesheet">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Encabezado superior -->
+        <header class="navbar">
+            <div class="logo">
+                <span class="badge">SYS840</span>
+                <h2>AR Physical Simulator & Metric Inspector</h2>
+            </div>
+            <div class="status-indicator">
+                <span id="plane-status-dot" class="dot"></span>
+                <span id="plane-status-text">Buscando ArUco...</span>
+            </div>
+        </header>
+
+        <!-- Cuerpo principal dividido en video y panel -->
+        <main class="main-content">
+            <!-- Sección de Video Stream -->
+            <section class="video-container">
+                <div class="video-wrapper">
+                    <img id="videoStream" src="/video_feed" alt="AR Stream Cámara">
+                    <div class="video-overlay-hint">Haz clic en un objeto para fijar mediciones</div>
+                </div>
+            </section>
+
+            <!-- Panel de Control Lateral -->
+            <aside class="control-sidebar">
+                <!-- Tarjeta 1: Calibración de Cámara -->
+                <div class="card">
+                    <h3>Calibración de Cámara</h3>
+                    <div class="form-group">
+                        <label for="focalInput">Distancia Focal (px):</label>
+                        <input type="number" id="focalInput" value="1000" step="50">
+                    </div>
+                    <div class="form-group">
+                        <label for="sizeInput">Tamaño Marcador ArUco (cm):</label>
+                        <input type="number" id="sizeInput" value="12" step="0.5">
+                    </div>
+                </div>
+
+                <!-- Tarjeta 2: Selector de Segmentación -->
+                <div class="card">
+                    <h3>Método de Segmentación</h3>
+                    <div class="mode-buttons">
+                        <button class="mode-btn" data-mode="OTSU_GLOBAL">1. Otsu Global (Curso)</button>
+                        <button class="mode-btn" data-mode="YOLO_OTSU">2. YOLO + Otsu (Híbrido)</button>
+                        <button class="mode-btn active" data-mode="YOLO_SEG">3. YOLOv8-Seg (IA)</button>
+                    </div>
+                </div>
+
+                <!-- Tarjeta 3: Telemetría del Objetivo Bloqueado -->
+                <div class="card telemetry-card">
+                    <div class="card-header">
+                        <h3>Objetivo Seleccionado</h3>
+                        <button id="unlockBtn" class="btn-secondary">Desbloquear</button>
+                    </div>
+                    
+                    <div id="telemetryContent" class="telemetry-body empty">
+                        <p class="placeholder-text">Haz clic sobre un objeto en la cámara para inspeccionar sus dimensiones.</p>
+                    </div>
+                </div>
+            </aside>
+        </main>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
