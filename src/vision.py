@@ -50,7 +50,7 @@ class PoseEstimator:
                 obj_points, img_points, camera_matrix, self.dist_coeffs
             )
             if success:
-                depth_z = float(tvec[2, 0])
+                depth_z = float(abs(tvec[0][0][2]))
                 return True, rvec, tvec, depth_z, corners, ids, camera_matrix
 
         return False, None, None, None, corners, ids, camera_matrix

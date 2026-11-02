@@ -6,30 +6,49 @@ class SettingsPanel:
         self.width = panel_width
         self.focal_str = default_focal
         self.size_str = default_size
-        self.active_field = None  # 'focal', 'size', or None
-        self.detection_mode = "YOLO"  # Default to YOLO ('OTSU' or 'YOLO')
-        self.selected_info = None  # Dictionary holding telemetry data of clicked object
+        self.active_field = None
+        # Modes: 'OTSU_GLOBAL', 'YOLO_OTSU', 'YOLO_SEG'
+        self.detection_mode = "YOLO_SEG"
+        self.selected_info = None
 
     def handle_mouse_click(self, x, y, frame_width):
+        """
+        Handles mouse clicks inside the sidebar.
+        Returns True if a mode switch button was pressed (to clear locked target).
+        """
         if x < frame_width:
             self.active_field = None
-            return
+            return False
 
         panel_x = frame_width
-        # 1. Focal box area
-        if 60 <= y <= 90 and panel_x + 15 <= x <= panel_x + 265:
+        mode_changed = False
+
+        # 1. Focal length field
+        if 55 <= y <= 85 and panel_x + 15 <= x <= panel_x + 265:
             self.active_field = 'focal'
-        # 2. Marker size box area
-        elif 120 <= y <= 150 and panel_x + 15 <= x <= panel_x + 265:
+        # 2. Marker size field
+        elif 110 <= y <= 140 and panel_x + 15 <= x <= panel_x + 265:
             self.active_field = 'size'
-        # 3. Model selector buttons
-        elif 180 <= y <= 210:
-            if panel_x + 15 <= x <= panel_x + 135:
-                self.detection_mode = "OTSU"
-            elif panel_x + 145 <= x <= panel_x + 265:
-                self.detection_mode = "YOLO"
+        # 3. Mode Buttons (Clear lock on switch)
+        elif panel_x + 15 <= x <= panel_x + 265:
+            if 175 <= y <= 200:
+                if self.detection_mode != "OTSU_GLOBAL":
+                    self.detection_mode = "OTSU_GLOBAL"
+                    mode_changed = True
+            elif 205 <= y <= 230:
+                if self.detection_mode != "YOLO_OTSU":
+                    self.detection_mode = "YOLO_OTSU"
+                    mode_changed = True
+            elif 235 <= y <= 260:
+                if self.detection_mode != "YOLO_SEG":
+                    self.detection_mode = "YOLO_SEG"
+                    mode_changed = True
+            else:
+                self.active_field = None
         else:
             self.active_field = None
+
+        return mode_changed
 
     def handle_key_press(self, key):
         if key == 8:  # Backspace
@@ -37,7 +56,7 @@ class SettingsPanel:
                 self.focal_str = self.focal_str[:-1]
             elif self.active_field == 'size' and len(self.size_str) > 0:
                 self.size_str = self.size_str[:-1]
-        elif key in (10, 13):  # Enter
+        elif key in (10, 13):
             self.active_field = None
         elif ord('0') <= key <= ord('9') or key == ord('.'):
             char = chr(key)
@@ -49,77 +68,67 @@ class SettingsPanel:
 
     def render(self, frame_height):
         panel = np.zeros((frame_height, self.width, 3), dtype=np.uint8)
-        panel[:] = (30, 30, 30)  # Dark sleek background
+        panel[:] = (30, 30, 30)
 
-        cv2.putText(panel, "Camera & AR Settings", (15, 30), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+        cv2.putText(panel, "Camera Calibration", (15, 25), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
         # Focal field
-        cv2.putText(panel, "Focal Length (px):", (15, 55), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
+        cv2.putText(panel, "Focal (px):", (15, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         f_color = (0, 220, 0) if self.active_field == 'focal' else (80, 80, 80)
-        cv2.rectangle(panel, (15, 60), (265, 90), f_color, 2)
+        cv2.rectangle(panel, (15, 55), (265, 85), f_color, 2)
         cur_f = "|" if self.active_field == 'focal' else ""
-        cv2.putText(panel, f"{self.focal_str}{cur_f}", (25, 82), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        cv2.putText(panel, f"{self.focal_str}{cur_f}", (25, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # ArUco marker size field
-        cv2.putText(panel, "ArUco Marker Size (cm):", (15, 115), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
+        # Size field
+        cv2.putText(panel, "ArUco Size (cm):", (15, 103), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         s_color = (0, 220, 0) if self.active_field == 'size' else (80, 80, 80)
-        cv2.rectangle(panel, (15, 120), (265, 150), s_color, 2)
+        cv2.rectangle(panel, (15, 110), (265, 140), s_color, 2)
         cur_s = "|" if self.active_field == 'size' else ""
-        cv2.putText(panel, f"{self.size_str}{cur_s}", (25, 142), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
+        cv2.putText(panel, f"{self.size_str}{cur_s}", (25, 131), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # Model Toggle Buttons
-        cv2.putText(panel, "Detection Mode:", (15, 175), 
+        # Model Mode Header
+        cv2.putText(panel, "Segmentation Method:", (15, 165), 
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
-        b_otsu = (0, 200, 0) if self.detection_mode == "OTSU" else (60, 60, 60)
-        cv2.rectangle(panel, (15, 180), (135, 210), b_otsu, -1)
-        cv2.putText(panel, "Otsu", (55, 201), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 2)
 
-        b_yolo = (0, 200, 0) if self.detection_mode == "YOLO" else (60, 60, 60)
-        cv2.rectangle(panel, (145, 180), (265, 210), b_yolo, -1)
-        cv2.putText(panel, "YOLOv8", (178, 201), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 2)
+        # Button 1: Otsu Global
+        b1 = (0, 180, 0) if self.detection_mode == "OTSU_GLOBAL" else (60, 60, 60)
+        cv2.rectangle(panel, (15, 175), (265, 200), b1, -1)
+        cv2.putText(panel, "1. Global Otsu (Course)", (25, 192), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # ---------------- TARGET TELEMETRY CARD ----------------
-        card_y = 230
+        # Button 2: YOLO + Otsu (Hybrid)
+        b2 = (0, 180, 0) if self.detection_mode == "YOLO_OTSU" else (60, 60, 60)
+        cv2.rectangle(panel, (15, 205), (265, 230), b2, -1)
+        cv2.putText(panel, "2. YOLO + Local Otsu (Hybrid)", (25, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
+
+        # Button 3: YOLO Segmentation
+        b3 = (0, 180, 0) if self.detection_mode == "YOLO_SEG" else (60, 60, 60)
+        cv2.rectangle(panel, (15, 235), (265, 260), b3, -1)
+        cv2.putText(panel, "3. YOLOv8-Seg (AI Masks)", (25, 252), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
+
+        # --- TELEMETRY INSPECTOR ---
+        card_y = 280
         cv2.line(panel, (15, card_y), (265, card_y), (70, 70, 70), 1)
-        cv2.putText(panel, "Target Inspection", (15, card_y + 25), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 255, 255), 2)
+        cv2.putText(panel, "Locked Target Specs", (15, card_y + 25), 
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
 
         if self.selected_info is not None:
             info = self.selected_info
-            # Object Name / Type
-            cv2.putText(panel, f"Target: {info['name']}", (15, card_y + 55), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 1)
+            cv2.putText(panel, f"Target: {info['name']}", (15, card_y + 55), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1)
+            cv2.putText(panel, f"Width  (W): {info['w_cm']:.1f} cm", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
+            cv2.putText(panel, f"Height (H): {info['h_cm']:.1f} cm", (15, card_y + 105), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
 
-            # Dimensions
-            cv2.putText(panel, f"Width  (W): {info['w_cm']:.1f} cm", (15, card_y + 80), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 220, 100), 1)
-            cv2.putText(panel, f"Height (H): {info['h_cm']:.1f} cm", (15, card_y + 105), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 220, 100), 1)
+            dist_str = f"{info['dist_cm']:.1f} cm" if info.get('dist_cm') is not None else "N/A"
+            cv2.putText(panel, f"Dist to Marker: {dist_str}", (15, card_y + 130), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 255), 1)
 
-            # Metric Distance to ArUco Origin
-            dist_str = f"{info['dist_cm']:.1f} cm" if info['dist_cm'] is not None else "N/A"
-            cv2.putText(panel, f"Dist to Origin: {dist_str}", (15, card_y + 130), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 220, 255), 1)
-
-            # ArUco Reference Specs
-            z_plane_str = f"{info['z_plane_cm']:.1f} cm" if info['z_plane_cm'] is not None else "N/A"
-            cv2.putText(panel, f"ArUco Plane Z: {z_plane_str}", (15, card_y + 160), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
-            cv2.putText(panel, f"ArUco Marker: {info['marker_size_cm']:.1f} cm", (15, card_y + 180), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
+            z_plane = f"{info['z_plane_cm']:.1f} cm" if info.get('z_plane_cm') is not None else "N/A"
+            cv2.putText(panel, f"Plane Z: {z_plane}", (15, card_y + 160), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
+            cv2.putText(panel, f"Marker: {info.get('marker_size_cm', 12.0):.1f} cm", (15, card_y + 180), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
         else:
-            cv2.putText(panel, "Click any object in camera", (15, card_y + 60), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
-            cv2.putText(panel, "view to lock measurements.", (15, card_y + 80), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
+            cv2.putText(panel, "Click any object in camera", (15, card_y + 60), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
+            cv2.putText(panel, "to lock measurements.", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
 
-        # Footer hints
-        cv2.putText(panel, "Press 'q' to quit", (15, frame_height - 20), 
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.4, (140, 140, 140), 1)
+        cv2.putText(panel, "Press 'c' to unlock", (15, frame_height - 35), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
+        cv2.putText(panel, "Press 'q' to quit", (15, frame_height - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
 
         return panel

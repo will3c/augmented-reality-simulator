@@ -3,84 +3,63 @@ from src.geometry import MetricGeometry
 
 class FrameRenderer:
     @staticmethod
-    def draw_obstacles(frame, obstacles, selected_idx, detection_mode, depth_z, focal_len, aruco_center):
-        """
-        Renders bounding boxes/contours, badges, and metric distance vectors.
-        Returns the updated telemetry dictionary for the selected object (if any).
-        """
-        selected_telemetry = None
-
-        for i, obs in enumerate(obstacles):
+    def draw_obstacles(frame, obstacles, locked_target, depth_z, focal_len, aruco_center):
+        # 1. Background detected contours
+        for obs in obstacles:
             cnt = obs["contour"]
-            cx, cy = obs["centroid"]
             bx, by, bw, bh = obs["bbox"]
-            is_selected = (selected_idx == i)
 
-            color = (0, 255, 255) if is_selected else (0, 220, 100)
-            thickness = 3 if is_selected else 1
+            if locked_target is not None:
+                lbx, lby, lbw, lbh = locked_target["bbox"]
+                if abs(bx - lbx) < 30 and abs(by - lby) < 30:
+                    continue
 
-            # Determine Object Name
-            if detection_mode == "YOLO":
-                name = obs.get("label", "Object").split()
-            else:
-                name = f"Otsu Contour #{i+1}"
+            # Draw green silhouette contours and bounding box
+            cv2.drawContours(frame, [cnt], -1, (0, 200, 100), 2)
+            cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (0, 160, 60), 1)
 
-            # Compute metric width and height using pinhole model
-            w_cm = MetricGeometry.pixel_to_metric_width(bw, depth_z, focal_len)
-            h_cm = MetricGeometry.pixel_to_metric_width(bh, depth_z, focal_len)
+        # 2. Locked Target (Fixed and Stable)
+        if locked_target is not None:
+            bx, by, bw, bh = locked_target["bbox"]
+            cx, cy = locked_target["centroid"]
+            cnt = locked_target["contour"]
+            name = locked_target["name"]
 
-            # Draw visual boundary
-            if detection_mode == "YOLO":
-                cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), color, thickness)
-                cv2.circle(frame, (cx, cy), 4, (0, 0, 255), -1)
-            else:
-                cv2.drawContours(frame, [cnt], -1, color, thickness)
-                cv2.circle(frame, (cx, cy), 4, color, -1)
+            # Bright yellow/cyan locked outline
+            cv2.drawContours(frame, [cnt], -1, (0, 255, 255), 3)
+            cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (0, 200, 255), 1)
+            cv2.circle(frame, (cx, cy), 5, (0, 0, 255), -1)
 
-            # Badge display
-            if depth_z is not None and depth_z > 0:
-                badge = f"{name} | Z: {depth_z * 100:.0f}cm | W: {w_cm:.1f}cm"
-            else:
-                badge = f"{name} (Show ArUco)"
+            w_cm = locked_target["w_cm"]
+            badge = f"[LOCKED] {name} | W: {w_cm:.1f}cm"
+            (tw, th), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 2)
+            cv2.rectangle(frame, (bx, max(0, by - 24)), (bx + tw + 10, max(24, by)), (25, 25, 25), -1)
+            cv2.putText(frame, badge, (bx + 5, max(18, by - 6)), 
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 255), 2)
 
-            (tw, th), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1)
-            cv2.rectangle(frame, (bx, max(0, by - 20)), (bx + tw + 6, max(20, by)), (25, 25, 25), -1)
-            cv2.putText(frame, badge, (bx + 3, max(14, by - 5)), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.42, color, 1)
-
-            # If selected, calculate relative distance vector and capture telemetry
-            if is_selected:
-                dist_cm = None
-                if depth_z is not None and aruco_center is not None:
-                    cv2.line(frame, aruco_center, (cx, cy), (0, 255, 255), 2)
-                    dist_cm = MetricGeometry.distance_between_pixels((cx, cy), aruco_center, depth_z, focal_len)
-                    mid_pt = ((cx + aruco_center) // 2, (cy + aruco_center) // 2)
-                    cv2.putText(frame, f"{dist_cm:.1f} cm", mid_pt,
-                                cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
-
-                selected_telemetry = {
-                    "name": name,
-                    "w_cm": w_cm,
-                    "h_cm": h_cm,
-                    "dist_cm": dist_cm,
-                    "z_plane_cm": (depth_z * 100.0) if depth_z is not None else None,
-                    "marker_size_cm": 0.0  # Will be populated by main.py
-                }
-
-        return selected_telemetry
+            # Vector line to ArUco origin
+            if depth_z is not None and aruco_center is not None:
+                cv2.line(frame, aruco_center, (cx, cy), (0, 255, 255), 2)
+                dist_cm = MetricGeometry.distance_between_pixels((cx, cy), aruco_center, depth_z, focal_len)
+                mid_x = (cx + aruco_center[0]) // 2
+                mid_y = (cy + aruco_center[1]) // 2
+                mid_pt = (mid_x, mid_y)
+                cv2.putText(frame, f"{dist_cm:.1f} cm", mid_pt,
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
+                locked_target["dist_cm"] = dist_cm
 
     @staticmethod
     def draw_status_header(frame, success, depth_z, last_z, mode):
-        h = frame.shape  # Extract integer height
+        h, w = frame.shape[:2]
         if success and depth_z is not None:
-            text = f"Plane Z = {depth_z:.3f} m ({depth_z * 100:.1f} cm) [LOCKED]"
+            text = f"Plane Z = {depth_z:.3f} m ({depth_z * 100:.1f} cm) [CALIBRATED]"
             cv2.putText(frame, text, (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 0), 2)
         elif last_z is not None:
-            status = f"Plane Z (Mem) = {last_z:.3f} m ({last_z * 100:.1f} cm)"
+            status = f"Plane Z (Cached) = {last_z:.3f} m ({last_z * 100:.1f} cm)"
             cv2.putText(frame, status, (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
         else:
-            cv2.putText(frame, "Show ArUco marker to calibrate Z depth!", (20, 35), 
+            cv2.putText(frame, "Show ArUco marker to calibrate plane Z", (20, 35), 
                         cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 140, 255), 2)
 
-        cv2.putText(frame, f"Model: {mode}", (20, h - 20),
+        cv2.putText(frame, f"Active Mode: {mode}", (20, int(h - 20)),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 200, 0), 2)

@@ -2,75 +2,52 @@ import cv2
 import numpy as np
 
 class ObstacleDetector:
-    def __init__(self, min_area_px=1200, max_area_ratio=0.6):
-        self.min_area = min_area_px
+    def __init__(self, min_area=800, max_area_ratio=0.85):
+        self.min_area = min_area
         self.max_area_ratio = max_area_ratio
         self.selected_index = None
-
-        # 5x5 structuring element for binary morphological cleaning
-        self.morph_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        self.kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
 
     def detect_obstacles(self, frame, aruco_corners=None):
         h, w = frame.shape[:2]
+        total_frame_area = h * w
+        max_area = total_frame_area * self.max_area_ratio
+
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        
-        # 1. Bilateral filter: smooths textures while preserving sharp edges
-        filtered = cv2.bilateralFilter(gray, 9, 75, 75)
+        blurred = cv2.GaussianBlur(gray, (5, 5), 0)
 
-        # 2. Otsu binarization
-        _, thresh = cv2.threshold(
-            filtered, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
-        )
+        # Otsu thresholding
+        _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
-        # 3. Mask out the ArUco marker (with small dilation margin)
-        if aruco_corners is not None and len(aruco_corners) > 0:
-            for marker in aruco_corners:
-                pts = marker.reshape((-1, 1, 2)).astype(np.int32)
-                cv2.fillPoly(thresh, [pts], 0)
+        # Morphological filtering to remove pepper noise and fill small holes
+        thresh_clean = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, self.kernel)
+        thresh_clean = cv2.morphologyEx(thresh_clean, cv2.MORPH_CLOSE, self.kernel)
 
-        # 4. Morphological operations: Open (remove speckles) then Close (seal holes)
-        thresh = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, self.morph_kernel)
-        thresh = cv2.morphologyEx(thresh, cv2.MORPH_CLOSE, self.morph_kernel, iterations=2)
-
-        # 5. Extract contours
-        contours, _ = cv2.findContours(
-            thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_TC89_KCOS
-        )
-
+        contours, _ = cv2.findContours(thresh_clean, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         valid_obstacles = []
-        max_allowed_area = (w * h) * self.max_area_ratio
 
         for cnt in contours:
             area = cv2.contourArea(cnt)
-            if self.min_area < area < max_allowed_area:
-                # 6. Douglas-Peucker polygon smoothing
-                epsilon = 0.012 * cv2.arcLength(cnt, True)
-                smooth_cnt = cv2.approxPolyDP(cnt, epsilon, True)
+            if self.min_area < area < max_area:
+                x, y, bw, bh = cv2.boundingRect(cnt)
 
-                M = cv2.moments(smooth_cnt)
-                cx = int(M["m10"] / M["m00"]) if M["m00"] != 0 else 0
-                cy = int(M["m01"] / M["m00"]) if M["m00"] != 0 else 0
-                rect = cv2.boundingRect(smooth_cnt)
+                # Ignore the region if it overlaps the ArUco marker
+                if aruco_corners is not None and len(aruco_corners) > 0:
+                    pts = aruco_corners[0].reshape((4, 2))
+                    mx, my = np.mean(pts[:, 0]), np.mean(pts[:, 1])
+                    if x <= mx <= x + bw and y <= my <= y + bh:
+                        continue
+
+                M = cv2.moments(cnt)
+                cx = int(M["m10"] / M["m00"]) if M["m00"] != 0 else (x + bw // 2)
+                cy = int(M["m01"] / M["m00"]) if M["m00"] != 0 else (y + bh // 2)
 
                 valid_obstacles.append({
-                    "contour": smooth_cnt,
+                    "contour": cnt,
                     "centroid": (cx, cy),
-                    "bbox": rect,
-                    "area": area
+                    "bbox": (x, y, bw, bh),
+                    "area": area,
+                    "label": f"Contour {len(valid_obstacles) + 1}"
                 })
 
-        return valid_obstacles, thresh
-
-    def select_obstacle_at(self, click_x, click_y, obstacles):
-        for i, obs in enumerate(obstacles):
-            dist = cv2.pointPolygonTest(obs["contour"], (float(click_x), float(click_y)), False)
-            if dist >= 0:
-                self.selected_index = i
-                return i
-            bx, by, bw, bh = obs["bbox"]
-            if bx <= click_x <= bx + bw and by <= click_y <= by + bh:
-                self.selected_index = i
-                return i
-
-        self.selected_index = None
-        return None
+        return valid_obstacles, thresh_clean
