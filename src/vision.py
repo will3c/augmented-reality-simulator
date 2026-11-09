@@ -35,9 +35,9 @@ class PoseEstimator:
             [-half_s, -half_s, 0.0]
         ], dtype=np.float32)
 
-    def estimate_pose(self, frame):
+    def estimate_pose(self, frame, calculate_depth=True):
         """
-        Detects ArUco marker and returns (success, rvec, tvec, depth_z, corners, ids).
+        Detect the marker pose and optionally return its camera-relative Z distance.
         """
         h, w = frame.shape[:2]
         camera_matrix = self.get_camera_matrix(w, h)
@@ -50,7 +50,7 @@ class PoseEstimator:
                 obj_points, img_points, camera_matrix, self.dist_coeffs
             )
             if success:
-                depth_z = float(abs(tvec[0][0][2]))
+                depth_z = float(abs(tvec[2, 0])) if calculate_depth else None
                 return True, rvec, tvec, depth_z, corners, ids, camera_matrix
 
         return False, None, None, None, corners, ids, camera_matrix

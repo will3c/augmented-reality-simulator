@@ -20,14 +20,15 @@ class MLDetector:
         h_frame, w_frame = frame.shape[:2]
         results = self.model(frame, verbose=False, conf=self.conf)
         valid_obstacles = []
+        preview = np.zeros((h_frame, w_frame), dtype=np.uint8)
 
         if not results or len(results) == 0:
-            return valid_obstacles, None
+            return valid_obstacles, preview
 
         # Acceder al resultado del fotograma actual
         result = results[0]
         if result.boxes is None or len(result.boxes) == 0:
-            return valid_obstacles, None
+            return valid_obstacles, preview
 
         boxes = result.boxes
         masks = result.masks if (hasattr(result, 'masks') and result.masks is not None) else None
@@ -59,6 +60,7 @@ class MLDetector:
                     cnt = poly.reshape((-1, 1, 2)).astype(np.int32)
                 else:
                     cnt = np.array([[[x1, y1]], [[x2, y1]], [[x2, y2]], [[x1, y2]]], dtype=np.int32)
+                cv2.drawContours(preview, [cnt], -1, 255, cv2.FILLED)
 
             # --- MODE 2: HYBRID (LOCAL OTSU INSIDE YOLO ROI) ---
             else:
@@ -70,6 +72,8 @@ class MLDetector:
                 _, roi_thresh = cv2.threshold(roi_blur, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
                 roi_thresh = cv2.morphologyEx(roi_thresh, cv2.MORPH_OPEN, self.morph_kernel)
                 roi_thresh = cv2.morphologyEx(roi_thresh, cv2.MORPH_CLOSE, self.morph_kernel)
+                preview_roi = preview[y1:y2, x1:x2]
+                cv2.bitwise_or(preview_roi, roi_thresh, dst=preview_roi)
 
                 local_cnts, _ = cv2.findContours(roi_thresh, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
                 if local_cnts:
@@ -91,4 +95,4 @@ class MLDetector:
                 "label": f"{label} {conf:.2f}"
             })
 
-        return valid_obstacles, None
+        return valid_obstacles, preview

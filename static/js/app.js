@@ -7,6 +7,14 @@ document.addEventListener("DOMContentLoaded", () => {
     const telemetryContent = document.getElementById("telemetryContent");
     const planeStatusDot = document.getElementById("plane-status-dot");
     const planeStatusText = document.getElementById("plane-status-text");
+    const processingPreview = document.getElementById("processingPreview");
+    const processingModeLabel = document.getElementById("processingModeLabel");
+
+    const modeLabels = {
+        OTSU_GLOBAL: "Máscara Otsu global",
+        YOLO_OTSU: "Máscara Otsu en regiones YOLO",
+        YOLO_SEG: "Máscara de segmentación YOLO"
+    };
 
     let currentMode = "YOLO_SEG";
 
@@ -50,8 +58,19 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     // 4. Unlock button
-    unlockBtn.addEventListener("click", () => {
-        fetch("/api/unlock", { method: "POST" });
+    unlockBtn.addEventListener("click", async () => {
+        try {
+            const response = await fetch("/api/unlock", { method: "POST" });
+            if (!response.ok) throw new Error(`Unlock failed: ${response.status}`);
+
+            const data = await response.json();
+            if (data.status === "unlocked") {
+                telemetryContent.className = "telemetry-body empty";
+                telemetryContent.innerHTML = `<p class="placeholder-text">Haz clic sobre un objeto en la cámara para inspeccionar sus dimensiones.</p>`;
+            }
+        } catch (err) {
+            console.error("Error unlocking target:", err);
+        }
     });
 
     // 5. Polling Telemetry updates (every 250ms)
@@ -61,13 +80,18 @@ document.addEventListener("DOMContentLoaded", () => {
             const data = await res.json();
 
             // Update Plane Z status header
-            if (data.plane_z_cm) {
+            if (data.plane_z_cm != null) {
                 planeStatusDot.classList.add("active");
-                planeStatusText.textContent = `Plano Z Calibrado: ${data.plane_z_cm} cm`;
+                planeStatusText.textContent = `Z del objeto seleccionado: ${data.plane_z_cm} cm`;
+            } else if (data.locked) {
+                planeStatusDot.classList.remove("active");
+                planeStatusText.textContent = "ArUco no detectado al seleccionar";
             } else {
                 planeStatusDot.classList.remove("active");
-                planeStatusText.textContent = "Buscando ArUco...";
+                planeStatusText.textContent = "Selecciona un objeto para calcular Z";
             }
+            processingModeLabel.textContent = modeLabels[data.mode] || "Máscara del método activo";
+            unlockBtn.disabled = !data.locked;
 
             // Update Target Telemetry card
             if (data.locked && data.target) {
@@ -75,17 +99,22 @@ document.addEventListener("DOMContentLoaded", () => {
                 telemetryContent.className = "telemetry-body";
                 telemetryContent.innerHTML = `
                     <div class="telemetry-row"><span class="label">Objetivo:</span><span class="val">${t.name}</span></div>
-                    <div class="telemetry-row"><span class="label">Ancho (W):</span><span class="val">${t.w_cm} cm</span></div>
-                    <div class="telemetry-row"><span class="label">Alto (H):</span><span class="val">${t.h_cm} cm</span></div>
+                    <div class="telemetry-row"><span class="label">Ancho (W):</span><span class="val">${t.w_cm != null ? t.w_cm + ' cm' : 'N/A'}</span></div>
+                    <div class="telemetry-row"><span class="label">Alto (H):</span><span class="val">${t.h_cm != null ? t.h_cm + ' cm' : 'N/A'}</span></div>
+                    <div class="telemetry-row"><span class="label">Z estimado:</span><span class="val">${t.z_cm != null ? t.z_cm + ' cm' : 'N/A'}</span></div>
                     <div class="telemetry-row"><span class="label">Distancia a Origen:</span><span class="val">${t.dist_cm ? t.dist_cm + ' cm' : 'N/A'}</span></div>
                     <div class="telemetry-row"><span class="label">Tamaño ArUco:</span><span class="val">${t.marker_size_cm} cm</span></div>
                 `;
             } else {
                 telemetryContent.className = "telemetry-body empty";
-                telemetryContent.innerHTML = `<p class="placeholder-text">Haz clic sobre un objeto en la cámara para inspeccionar sus dimensiones.</p>`;
+                telemetryContent.innerHTML = `<p class="placeholder-text">Selecciona un objeto en el video para ver sus medidas.</p>`;
             }
         } catch (err) {
             console.error("Error polling telemetry:", err);
         }
     }, 250);
+
+    setInterval(() => {
+        processingPreview.src = `/api/processing-preview?t=${Date.now()}`;
+    }, 500);
 });

@@ -1,7 +1,69 @@
 import cv2
+import numpy as np
+
 from src.geometry import MetricGeometry
+from src.physics import VirtualSphere
 
 class FrameRenderer:
+    @staticmethod
+    def generate_virtual_sphere_points(radius=0.08, center=(0.0, 0.0, 0.18), lat_divisions=8, lon_divisions=12):
+        sphere = VirtualSphere(
+            radius=radius,
+            center=center,
+            lat_divisions=lat_divisions,
+            lon_divisions=lon_divisions,
+        )
+        return sphere.points
+
+    @staticmethod
+    def draw_virtual_sphere(frame, rvec, tvec, camera_matrix, dist_coeffs, radius=0.08, center=(0.0, 0.0, 0.18), color=(255, 180, 80)):
+        if rvec is None or tvec is None or camera_matrix is None:
+            return
+
+        sphere = VirtualSphere(
+            radius=radius,
+            center=center,
+            lat_divisions=8,
+            lon_divisions=12,
+        )
+        projected = sphere.project(rvec, tvec, camera_matrix, dist_coeffs)
+        if projected.size == 0:
+            return
+
+        h, w = frame.shape[:2]
+        valid = (
+            np.isfinite(projected).all(axis=1)
+            & (projected[:, 0] >= 0)
+            & (projected[:, 0] < w)
+            & (projected[:, 1] >= 0)
+            & (projected[:, 1] < h)
+        )
+
+        if not valid.any():
+            return
+
+        points = projected[valid]
+        for x, y in points:
+            cv2.circle(frame, (int(round(x)), int(round(y))), 2, color, -1)
+
+        for lat_idx in range(sphere.lat_divisions):
+            start = lat_idx * sphere.lon_divisions
+            end = start + sphere.lon_divisions
+            ring = projected[start:end]
+            ring_valid = valid[start:end]
+            if ring_valid.sum() >= 2:
+                ring_pts = np.int32(ring[ring_valid])
+                if ring_pts.shape[0] >= 2:
+                    cv2.polylines(frame, [ring_pts], False, color, 1)
+
+        for lon_idx in range(sphere.lon_divisions):
+            ring = projected[lon_idx::sphere.lon_divisions]
+            ring_valid = valid[lon_idx::sphere.lon_divisions]
+            if ring_valid.sum() >= 2:
+                ring_pts = np.int32(ring[ring_valid])
+                if ring_pts.shape[0] >= 2:
+                    cv2.polylines(frame, [ring_pts], False, color, 1)
+
     @staticmethod
     def draw_obstacles(frame, obstacles, locked_target, depth_z, focal_len, aruco_center):
         # 1. Background detected contours
@@ -31,7 +93,8 @@ class FrameRenderer:
             cv2.circle(frame, (cx, cy), 5, (0, 0, 255), -1)
 
             w_cm = locked_target["w_cm"]
-            badge = f"[LOCKED] {name} | W: {w_cm:.1f}cm"
+            width_label = f"{w_cm:.1f}cm" if w_cm is not None else "N/A"
+            badge = f"[LOCKED] {name} | W: {width_label}"
             (tw, th), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 2)
             cv2.rectangle(frame, (bx, max(0, by - 24)), (bx + tw + 10, max(24, by)), (25, 25, 25), -1)
             cv2.putText(frame, badge, (bx + 5, max(18, by - 6)), 
@@ -58,7 +121,7 @@ class FrameRenderer:
             status = f"Plane Z (Cached) = {last_z:.3f} m ({last_z * 100:.1f} cm)"
             cv2.putText(frame, status, (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
         else:
-            cv2.putText(frame, "Show ArUco marker to calibrate plane Z", (20, 35), 
+            cv2.putText(frame, "Select an object with ArUco visible to estimate Z", (20, 35), 
                         cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 140, 255), 2)
 
         cv2.putText(frame, f"Active Mode: {mode}", (20, int(h - 20)),

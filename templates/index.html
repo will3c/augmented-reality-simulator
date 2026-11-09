@@ -23,17 +23,42 @@
 
         <!-- Cuerpo principal dividido en video y panel -->
         <main class="main-content">
-            <!-- Sección de Video Stream -->
-            <section class="video-container">
-                <div class="video-wrapper">
-                    <img id="videoStream" src="/video_feed" alt="AR Stream Cámara">
-                    <div class="video-overlay-hint">Haz clic en un objeto para fijar mediciones</div>
-                </div>
-            </section>
+            <div class="visual-workspace">
+                <section class="video-container">
+                    <div class="video-wrapper">
+                        <img id="videoStream" src="/video_feed" alt="AR Stream Cámara">
+                        <div class="video-overlay-hint">Haz clic en un objeto para fijar mediciones</div>
+                    </div>
+                </section>
 
-            <!-- Panel de Control Lateral -->
+                <section class="inspection-panel" aria-label="Procesamiento y mediciones del objeto">
+                    <header class="inspection-header">
+                        <div>
+                            <h3>Procesamiento y objeto seleccionado</h3>
+                            <p id="processingModeLabel">Máscara del método activo</p>
+                        </div>
+                        <button id="unlockBtn" class="btn-secondary" type="button" disabled>Desbloquear</button>
+                    </header>
+
+                    <div class="inspection-grid">
+                        <div class="preview-section">
+                            <h4>Máscara procesada</h4>
+                            <div class="processing-preview-wrap">
+                                <img id="processingPreview" src="/api/processing-preview" alt="Máscara procesada por el método seleccionado">
+                            </div>
+                        </div>
+
+                        <div class="selected-object-section">
+                            <h4>Mediciones</h4>
+                            <div id="telemetryContent" class="telemetry-body empty">
+                                <p class="placeholder-text">Selecciona un objeto en el video para ver sus medidas.</p>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div>
+
             <aside class="control-sidebar">
-                <!-- Tarjeta 1: Calibración de Cámara -->
                 <div class="card">
                     <h3>Calibración de Cámara</h3>
                     <div class="form-group">
@@ -46,25 +71,12 @@
                     </div>
                 </div>
 
-                <!-- Tarjeta 2: Selector de Segmentación -->
                 <div class="card">
                     <h3>Método de Segmentación</h3>
                     <div class="mode-buttons">
                         <button class="mode-btn" data-mode="OTSU_GLOBAL">1. Otsu Global (Curso)</button>
                         <button class="mode-btn" data-mode="YOLO_OTSU">2. YOLO + Otsu (Híbrido)</button>
                         <button class="mode-btn active" data-mode="YOLO_SEG">3. YOLOv8-Seg (IA)</button>
-                    </div>
-                </div>
-
-                <!-- Tarjeta 3: Telemetría del Objetivo Bloqueado -->
-                <div class="card telemetry-card">
-                    <div class="card-header">
-                        <h3>Objetivo Seleccionado</h3>
-                        <button id="unlockBtn" class="btn-secondary">Desbloquear</button>
-                    </div>
-                    
-                    <div id="telemetryContent" class="telemetry-body empty">
-                        <p class="placeholder-text">Haz clic sobre un objeto en la cámara para inspeccionar sus dimensiones.</p>
                     </div>
                 </div>
             </aside>
