@@ -1,120 +1,168 @@
-document.addEventListener("DOMContentLoaded", () => {
-    const videoStream = document.getElementById("videoStream");
-    const focalInput = document.getElementById("focalInput");
-    const sizeInput = document.getElementById("sizeInput");
-    const modeButtons = document.querySelectorAll(".mode-btn");
-    const unlockBtn = document.getElementById("unlockBtn");
-    const telemetryContent = document.getElementById("telemetryContent");
-    const planeStatusDot = document.getElementById("plane-status-dot");
-    const planeStatusText = document.getElementById("plane-status-text");
-    const processingPreview = document.getElementById("processingPreview");
-    const processingModeLabel = document.getElementById("processingModeLabel");
+// --- FUNCIONES GLOBALES INMEDIATAS ---
 
-    const modeLabels = {
-        OTSU_GLOBAL: "Máscara Otsu global",
-        YOLO_OTSU: "Máscara Otsu en regiones YOLO",
-        YOLO_SEG: "Máscara de segmentación YOLO"
-    };
+window.switchTab = function(targetTabId) {
+    console.log("[JS] Cambiando a pestaña:", targetTabId);
 
-    let currentMode = "YOLO_SEG";
+    const tabs = ["tabCalibration", "tabAlgorithms", "tabSelectedObject"];
+    tabs.forEach(tabId => {
+        const content = document.getElementById(tabId);
+        if (content) {
+            if (tabId === targetTabId) {
+                content.classList.remove("hidden");
+                content.style.display = "block";
+            } else {
+                content.classList.add("hidden");
+                content.style.display = "none";
+            }
+        }
+    });
 
-    // 1. Send Configuration updates
-    function sendConfig() {
-        fetch("/api/config", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                focal: focalInput.value,
-                size: sizeInput.value,
-                mode: currentMode
-            })
-        });
+    const btns = document.querySelectorAll(".tab-btn");
+    btns.forEach(btn => {
+        if (btn.getAttribute("data-tab") === targetTabId) {
+            btn.classList.add("active");
+        } else {
+            btn.classList.remove("active");
+        }
+    });
+};
+
+window.changeSegMode = function(newMode) {
+    console.log("[JS] Cambiando modelo de segmentación a:", newMode);
+    fetch("/api/mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ mode: newMode })
+    })
+    .then(res => res.json())
+    .then(data => {
+        console.log("[JS] Modo actualizado en servidor:", data);
+        window.resetSelectionUI();
+    })
+    .catch(err => console.error("[JS] Error cambiando modo:", err));
+};
+
+window.applyCalibration = function() {
+    console.log("[JS] Aplicando calibración...");
+    const focal = document.getElementById("focalInput")?.value || "800";
+    const size = document.getElementById("sizeInput")?.value || "12";
+    const mode = document.getElementById("segModeSelect")?.value || "YOLO";
+
+    fetch("/api/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ focal: String(focal), size: String(size), mode: mode })
+    })
+    .then(res => res.json())
+    .then(data => console.log("[JS] Calibración guardada:", data))
+    .catch(err => console.error("[JS] Error en calibración:", err));
+};
+
+window.unlockObject = function() {
+    console.log("[JS] Desbloqueando objeto...");
+    fetch("/api/unlock", { method: "POST" })
+        .then(() => window.resetSelectionUI())
+        .catch(err => console.error("[JS] Error desbloqueando:", err));
+};
+
+window.resetSelectionUI = function() {
+    const status = document.getElementById("targetStatusVal");
+    if (status) {
+        status.textContent = "Buscando objeto...";
+        status.style.color = "#3fb950";
+    }
+    const name = document.getElementById("targetNameVal");
+    if (name) name.textContent = "Ninguno";
+
+    const w = document.getElementById("targetWidthVal");
+    if (w) w.textContent = "-- cm";
+
+    const h = document.getElementById("targetHeightVal");
+    if (h) h.textContent = "-- cm";
+
+    const z = document.getElementById("targetDepthVal");
+    if (z) z.textContent = "-- cm";
+
+    const px = document.getElementById("clickPixelVal");
+    if (px) px.textContent = "--";
+};
+
+window.onVideoClick = function(evt) {
+    const videoFeed = document.getElementById("videoFeed");
+    if (!videoFeed) return;
+
+    const rect = videoFeed.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+
+    // Compensación por Aspect-Ratio de la imagen
+    const natW = videoFeed.naturalWidth || 640;
+    const natH = videoFeed.naturalHeight || 480;
+    const videoAspect = natW / natH;
+    const elemAspect = rect.width / rect.height;
+
+    let renderW = rect.width;
+    let renderH = rect.height;
+    let offsetX = 0;
+    let offsetY = 0;
+
+    if (elemAspect > videoAspect) {
+        renderW = rect.height * videoAspect;
+        offsetX = (rect.width - renderW) / 2.0;
+    } else {
+        renderH = rect.width / videoAspect;
+        offsetY = (rect.height - renderH) / 2.0;
     }
 
-    focalInput.addEventListener("change", sendConfig);
-    sizeInput.addEventListener("change", sendConfig);
+    const clickX = evt.clientX - rect.left - offsetX;
+    const clickY = evt.clientY - rect.top - offsetY;
 
-    // 2. Mode Button Switch
-    modeButtons.forEach(btn => {
-        btn.addEventListener("click", () => {
-            modeButtons.forEach(b => b.classList.remove("active"));
-            btn.classList.add("active");
-            currentMode = btn.dataset.mode;
-            sendConfig();
-        });
-    });
+    const x_ratio = Math.max(0.0, Math.min(1.0, clickX / renderW));
+    const y_ratio = Math.max(0.0, Math.min(1.0, clickY / renderH));
 
-    // 3. Click on Video to Lock Target
-    videoStream.addEventListener("click", (e) => {
-        const rect = videoStream.getBoundingClientRect();
-        const x_ratio = (e.clientX - rect.left) / rect.width;
-        const y_ratio = (e.clientY - rect.top) / rect.height;
+    console.log(`[JS] Clic relativo: (${clickX.toFixed(0)}, ${clickY.toFixed(0)}) px -> Ratios: [${x_ratio.toFixed(3)}, ${y_ratio.toFixed(3)}]`);
 
-        fetch("/api/click", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ x_ratio, y_ratio })
-        });
-    });
-
-    // 4. Unlock button
-    unlockBtn.addEventListener("click", async () => {
-        try {
-            const response = await fetch("/api/unlock", { method: "POST" });
-            if (!response.ok) throw new Error(`Unlock failed: ${response.status}`);
-
-            const data = await response.json();
-            if (data.status === "unlocked") {
-                telemetryContent.className = "telemetry-body empty";
-                telemetryContent.innerHTML = `<p class="placeholder-text">Haz clic sobre un objeto en la cámara para inspeccionar sus dimensiones.</p>`;
+    fetch("/api/select", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
+    })
+    .then(res => res.json())
+    .then(data => {
+        console.log("[JS] Respuesta de /api/select:", data);
+        if (data && data.locked && data.target) {
+            const status = document.getElementById("targetStatusVal");
+            if (status) {
+                status.textContent = "🔒 FIJADO Y BLOQUEADO";
+                status.style.color = "#f85149";
             }
-        } catch (err) {
-            console.error("Error unlocking target:", err);
+            const name = document.getElementById("targetNameVal");
+            if (name) name.textContent = data.target.name || "Objeto";
+
+            const w = document.getElementById("targetWidthVal");
+            if (w) w.textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
+
+            const h = document.getElementById("targetHeightVal");
+            if (h) h.textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
+
+            const z = document.getElementById("targetDepthVal");
+            if (z) z.textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
+
+            const px = document.getElementById("clickPixelVal");
+            if (px) px.textContent = `(${data.click_u ?? Math.round(x_ratio * natW)}, ${data.click_v ?? Math.round(y_ratio * natH)}) px`;
+
+            // Conmutación automática a la pestaña 3
+            window.switchTab("tabSelectedObject");
+        } else {
+            window.resetSelectionUI();
         }
+    })
+    .catch(err => console.error("[JS] Error seleccionando:", err));
+};
+
+document.addEventListener("DOMContentLoaded", () => {
+    fetch("/api/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool: "DETECT" })
     });
-
-    // 5. Polling Telemetry updates (every 250ms)
-    setInterval(async () => {
-        try {
-            const res = await fetch("/api/telemetry");
-            const data = await res.json();
-
-            // Update Plane Z status header
-            if (data.plane_z_cm != null) {
-                planeStatusDot.classList.add("active");
-                planeStatusText.textContent = `Z del objeto seleccionado: ${data.plane_z_cm} cm`;
-            } else if (data.locked) {
-                planeStatusDot.classList.remove("active");
-                planeStatusText.textContent = "ArUco no detectado al seleccionar";
-            } else {
-                planeStatusDot.classList.remove("active");
-                planeStatusText.textContent = "Selecciona un objeto para calcular Z";
-            }
-            processingModeLabel.textContent = modeLabels[data.mode] || "Máscara del método activo";
-            unlockBtn.disabled = !data.locked;
-
-            // Update Target Telemetry card
-            if (data.locked && data.target) {
-                const t = data.target;
-                telemetryContent.className = "telemetry-body";
-                telemetryContent.innerHTML = `
-                    <div class="telemetry-row"><span class="label">Objetivo:</span><span class="val">${t.name}</span></div>
-                    <div class="telemetry-row"><span class="label">Ancho (W):</span><span class="val">${t.w_cm != null ? t.w_cm + ' cm' : 'N/A'}</span></div>
-                    <div class="telemetry-row"><span class="label">Alto (H):</span><span class="val">${t.h_cm != null ? t.h_cm + ' cm' : 'N/A'}</span></div>
-                    <div class="telemetry-row"><span class="label">Z estimado:</span><span class="val">${t.z_cm != null ? t.z_cm + ' cm' : 'N/A'}</span></div>
-                    <div class="telemetry-row"><span class="label">Distancia a Origen:</span><span class="val">${t.dist_cm ? t.dist_cm + ' cm' : 'N/A'}</span></div>
-                    <div class="telemetry-row"><span class="label">Tamaño ArUco:</span><span class="val">${t.marker_size_cm} cm</span></div>
-                `;
-            } else {
-                telemetryContent.className = "telemetry-body empty";
-                telemetryContent.innerHTML = `<p class="placeholder-text">Selecciona un objeto en el video para ver sus medidas.</p>`;
-            }
-        } catch (err) {
-            console.error("Error polling telemetry:", err);
-        }
-    }, 250);
-
-    setInterval(() => {
-        processingPreview.src = `/api/processing-preview?t=${Date.now()}`;
-    }, 500);
 });
