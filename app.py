@@ -6,16 +6,29 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
-from src.state import state, ConfigUpdate, ToolUpdate, MethodUpdate, PhysicsParams, ClickTarget
+from src.state import state, ToolUpdate, ClickTarget
 from src.stream import generate_frames, to_scalar
 from src.geometry import MetricGeometry
 
-app = FastAPI(title="SYS840 AR Simulator - Paso 1")
+app = FastAPI(title="SYS840 AR Simulator")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
+class ConfigUpdateModel(BaseModel):
+    focal: str
+    size: str
+    object_height: str = "2.5"
+    mode: str = "YOLO"
+
 class ModeUpdate(BaseModel):
     mode: str
+
+class ProjectionUpdate(BaseModel):
+    projection_mode: str
+    camera_side: str
+
+# Variable global para guardar la altura del objeto
+state.object_height_cm = 2.5
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
@@ -30,11 +43,23 @@ def video_feed():
 
 @app.get("/api/telemetry")
 async def get_telemetry():
+    if state.last_rvec is not None and state.last_tvec is not None:
+        state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.last_rvec, state.last_tvec)
+        state.telemetry["tilt_angle_deg"] = MetricGeometry.compute_tilt_angle(state.last_rvec)
+    else:
+        state.telemetry["cam_pos_3d"] = None
+        state.telemetry["tilt_angle_deg"] = 0.0
     return JSONResponse(state.telemetry)
+
+@app.post("/api/projection")
+async def update_projection(p: ProjectionUpdate):
+    state.projection_method = p.projection_mode
+    state.telemetry["projection_mode"] = p.projection_mode
+    state.telemetry["camera_side_2d"] = p.camera_side
+    return {"status": "success", "mode": p.projection_mode, "side": p.camera_side}
 
 @app.post("/api/mode")
 async def update_mode(m: ModeUpdate):
-    """Cambio directo de algoritmo (YOLO vs OTSU) reseteando cualquier selección previa."""
     new_mode = m.mode.strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
@@ -53,8 +78,13 @@ async def update_tool(t: ToolUpdate):
     return {"status": "success", "tool": "DETECT"}
 
 @app.post("/api/config")
-async def update_config(config: ConfigUpdate):
+async def update_config(config: ConfigUpdateModel):
     state.estimator.update_calibration(config.focal, config.size)
+    try:
+        state.object_height_cm = float(config.object_height)
+    except ValueError:
+        state.object_height_cm = 2.5
+
     new_mode = str(config.mode).strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
@@ -62,11 +92,10 @@ async def update_config(config: ConfigUpdate):
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
     state.telemetry["mode"] = state.detection_mode
-    return {"status": "success", "mode": state.detection_mode}
+    return {"status": "success", "mode": state.detection_mode, "object_height_cm": state.object_height_cm}
 
 @app.post("/api/select")
 async def handle_select(click: ClickTarget):
-    """Calcula e inmoviliza los parámetros (Alto, Ancho, Z) del objeto seleccionado."""
     h_frame, w_frame = state.last_frame_shape
     if h_frame == 0 or w_frame == 0:
         h_frame, w_frame = 480, 640
@@ -78,9 +107,8 @@ async def handle_select(click: ClickTarget):
     min_dist = float("inf")
 
     if not state.current_obstacles:
-        return {"status": "ok", "locked": False, "message": "Buscando objetos..."}
+        return {"status": "ok", "locked": False}
 
-    # Pasada 1: Inclusión en polígono o caja delimitadora con margen
     for obs in state.current_obstacles:
         if not isinstance(obs, dict) or "contour" not in obs:
             continue
@@ -101,19 +129,6 @@ async def handle_select(click: ClickTarget):
                 min_dist = dist_sq
                 found_obs = obs
 
-    # Pasada 2: Respaldo por centroide cercano
-    if found_obs is None:
-        for obs in state.current_obstacles:
-            bbox = obs.get("bbox", (0, 0, 0, 0))
-            bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
-            centroid = obs.get("centroid", (bx + bw // 2, by + bh // 2))
-            cx = int(centroid[0]) if isinstance(centroid, (tuple, list, np.ndarray)) else bx
-            cy = int(centroid[1]) if isinstance(centroid, (tuple, list, np.ndarray)) else by
-            dist_sq = (cx - u)**2 + (cy - v)**2
-            if dist_sq < (120 ** 2) and dist_sq < min_dist:
-                min_dist = dist_sq
-                found_obs = obs
-
     if found_obs is not None:
         bbox = found_obs.get("bbox", (0, 0, 0, 0))
         bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
@@ -127,9 +142,12 @@ async def handle_select(click: ClickTarget):
 
         w_val, h_val = 0.0, 0.0
         unit = "px"
+        tilt_angle_deg = MetricGeometry.compute_tilt_angle(state.last_rvec)
+
         if state.last_rvec is not None and state.last_tvec is not None:
             w_cm, h_cm = MetricGeometry.measure_object_on_plane(
-                found_obs["contour"], state.last_rvec, state.last_tvec, state.estimator.cam_matrix
+                found_obs["contour"], state.last_rvec, state.last_tvec, state.estimator.cam_matrix,
+                object_height_cm=getattr(state, "object_height_cm", 2.5)
             )
             w_val = to_scalar(w_cm)
             h_val = to_scalar(h_cm)
@@ -140,6 +158,23 @@ async def handle_select(click: ClickTarget):
 
         z_plane_cm = round(to_scalar(state.last_valid_depth_z) * 100.0, 1) if state.last_valid_depth_z else None
 
+        proj_mode = state.telemetry.get("projection_mode", "2D")
+        cam_side = state.telemetry.get("camera_side_2d", "FRONTAL")
+
+        if proj_mode == "2D":
+            if cam_side in ["FRONTAL"]:
+                comp_dims = {"ancho": f"{bw} px", "alto": f"{bh} px", "largo": "N/A (Vista Frontal)"}
+            elif cam_side in ["TOP", "BOTTOM"]:
+                comp_dims = {"ancho": f"{bw} px", "alto": "N/A (Vista Superior)", "largo": f"{bh} px"}
+            else:
+                comp_dims = {"ancho": "N/A (Vista Lateral)", "alto": f"{bh} px", "largo": f"{bw} px"}
+        else:
+            comp_dims = {
+                "ancho": f"{w_val} cm",
+                "alto": f"{h_val} cm",
+                "largo": f"{z_plane_cm} cm (Plano Z)" if z_plane_cm else "-- cm"
+            }
+
         state.locked_target = {
             "name": name,
             "bbox": (bx, by, bw, bh),
@@ -148,7 +183,8 @@ async def handle_select(click: ClickTarget):
             "w_cm": w_val,
             "h_cm": h_val,
             "unit": unit,
-            "z_plane_cm": z_plane_cm
+            "z_plane_cm": z_plane_cm,
+            "tilt_angle_deg": tilt_angle_deg
         }
         state.telemetry["locked"] = True
         state.telemetry["target"] = state.locked_target
@@ -163,8 +199,10 @@ async def handle_select(click: ClickTarget):
                 "w_cm": w_val,
                 "h_cm": h_val,
                 "unit": unit,
-                "z_plane_cm": z_plane_cm
-            }
+                "z_plane_cm": z_plane_cm,
+                "tilt_angle_deg": tilt_angle_deg
+            },
+            "comparison": comp_dims
         }
     else:
         state.locked_target = None
