@@ -1,128 +1,98 @@
 import cv2
 import numpy as np
 
-from src.geometry import MetricGeometry
-from src.physics import VirtualSphere
+def unpack_pt(pt, default=(0, 0)):
+    """Extrae de forma segura dos enteros (x, y) desde una tupla, lista o ndarray."""
+    if pt is None:
+        return default
+    try:
+        arr = np.asarray(pt).flatten()
+        if len(arr) >= 2:
+            return int(arr[0]), int(arr[1])
+    except Exception:
+        pass
+    return default
 
 class FrameRenderer:
     @staticmethod
-    def generate_virtual_sphere_points(radius=0.08, center=(0.0, 0.0, 0.18), lat_divisions=8, lon_divisions=12):
-        sphere = VirtualSphere(
-            radius=radius,
-            center=center,
-            lat_divisions=lat_divisions,
-            lon_divisions=lon_divisions,
-        )
-        return sphere.points
+    def draw_obstacles(frame, obstacles, locked_target=None, depth_z=None, focal_length=800.0, aruco_center=None):
+        """
+        Dibuja los obstáculos:
+        - Si existe locked_target: Dibuja ÚNICAMENTE el objeto congelado en ROJO.
+        - Si NO existe: Dibuja todos los contornos verdes detectados.
+        """
+        if locked_target is not None and isinstance(locked_target, dict) and "contour" in locked_target:
+            cnt = np.ascontiguousarray(locked_target["contour"], dtype=np.int32)
+            cx, cy = unpack_pt(locked_target.get("centroid"), (0, 0))
 
-    @staticmethod
-    def draw_virtual_sphere(frame, rvec, tvec, camera_matrix, dist_coeffs, radius=0.08, center=(0.0, 0.0, 0.18), color=(255, 180, 80)):
-        if rvec is None or tvec is None or camera_matrix is None:
-            return
+            label = str(locked_target.get("name", "Target"))
+            color = (0, 0, 255) # Rojo
+            thickness = 3
 
-        sphere = VirtualSphere(
-            radius=radius,
-            center=center,
-            lat_divisions=8,
-            lon_divisions=12,
-        )
-        projected = sphere.project(rvec, tvec, camera_matrix, dist_coeffs)
-        if projected.size == 0:
-            return
+            cv2.drawContours(frame, [cnt], -1, color, thickness)
+            cv2.circle(frame, (cx, cy), 5, color, -1)
 
-        h, w = frame.shape[:2]
-        valid = (
-            np.isfinite(projected).all(axis=1)
-            & (projected[:, 0] >= 0)
-            & (projected[:, 0] < w)
-            & (projected[:, 1] >= 0)
-            & (projected[:, 1] < h)
-        )
+            bbox = locked_target.get("bbox", (0, 0, 0, 0))
+            if len(bbox) >= 4:
+                bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
+            else:
+                bx, by, bw, bh = 0, 0, 0, 0
 
-        if not valid.any():
-            return
+            tag = f"LOCKED: {label}"
+            cv2.putText(frame, tag, (bx, max(18, by - 8)),
+                        cv2.FONT_HERSHEY_SIMPLEX, 0.5, color, 2, cv2.LINE_AA)
 
-        points = projected[valid]
-        for x, y in points:
-            cv2.circle(frame, (int(round(x)), int(round(y))), 2, color, -1)
+            if aruco_center is not None and depth_z is not None:
+                ac_x, ac_y = unpack_pt(aruco_center, (0, 0))
+                cv2.line(frame, (cx, cy), (ac_x, ac_y), (0, 255, 255), 1, cv2.LINE_AA)
 
-        for lat_idx in range(sphere.lat_divisions):
-            start = lat_idx * sphere.lon_divisions
-            end = start + sphere.lon_divisions
-            ring = projected[start:end]
-            ring_valid = valid[start:end]
-            if ring_valid.sum() >= 2:
-                ring_pts = np.int32(ring[ring_valid])
-                if ring_pts.shape[0] >= 2:
-                    cv2.polylines(frame, [ring_pts], False, color, 1)
-
-        for lon_idx in range(sphere.lon_divisions):
-            ring = projected[lon_idx::sphere.lon_divisions]
-            ring_valid = valid[lon_idx::sphere.lon_divisions]
-            if ring_valid.sum() >= 2:
-                ring_pts = np.int32(ring[ring_valid])
-                if ring_pts.shape[0] >= 2:
-                    cv2.polylines(frame, [ring_pts], False, color, 1)
-
-    @staticmethod
-    def draw_obstacles(frame, obstacles, locked_target, depth_z, focal_len, aruco_center):
-        # 1. Background detected contours
-        for obs in obstacles:
-            cnt = obs["contour"]
-            bx, by, bw, bh = obs["bbox"]
-
-            if locked_target is not None:
-                lbx, lby, lbw, lbh = locked_target["bbox"]
-                if abs(bx - lbx) < 30 and abs(by - lby) < 30:
+        else:
+            for obs in obstacles:
+                if not isinstance(obs, dict) or "contour" not in obs:
                     continue
 
-            # Draw green silhouette contours and bounding box
-            cv2.drawContours(frame, [cnt], -1, (0, 200, 100), 2)
-            cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (0, 160, 60), 1)
+                cnt = np.ascontiguousarray(obs["contour"], dtype=np.int32)
+                cx, cy = unpack_pt(obs.get("centroid"), (0, 0))
 
-        # 2. Locked Target (Fixed and Stable)
-        if locked_target is not None:
-            bx, by, bw, bh = locked_target["bbox"]
-            cx, cy = locked_target["centroid"]
-            cnt = locked_target["contour"]
-            name = locked_target["name"]
+                raw_label = str(obs.get("label", "Obstacle"))
+                label_parts = raw_label.split()
+                label = label_parts[0] if len(label_parts) > 0 else "Obstacle"
 
-            # Bright yellow/cyan locked outline
-            cv2.drawContours(frame, [cnt], -1, (0, 255, 255), 3)
-            cv2.rectangle(frame, (bx, by), (bx + bw, by + bh), (0, 200, 255), 1)
-            cv2.circle(frame, (cx, cy), 5, (0, 0, 255), -1)
+                color = (0, 255, 0) # Verde
+                thickness = 2
 
-            w_cm = locked_target["w_cm"]
-            width_label = f"{w_cm:.1f}cm" if w_cm is not None else "N/A"
-            badge = f"[LOCKED] {name} | W: {width_label}"
-            (tw, th), _ = cv2.getTextSize(badge, cv2.FONT_HERSHEY_SIMPLEX, 0.48, 2)
-            cv2.rectangle(frame, (bx, max(0, by - 24)), (bx + tw + 10, max(24, by)), (25, 25, 25), -1)
-            cv2.putText(frame, badge, (bx + 5, max(18, by - 6)), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 255, 255), 2)
+                cv2.drawContours(frame, [cnt], -1, color, thickness)
+                cv2.circle(frame, (cx, cy), 4, color, -1)
 
-            # Vector line to ArUco origin
-            if depth_z is not None and aruco_center is not None:
-                cv2.line(frame, aruco_center, (cx, cy), (0, 255, 255), 2)
-                dist_cm = MetricGeometry.distance_between_pixels((cx, cy), aruco_center, depth_z, focal_len)
-                mid_x = (cx + aruco_center[0]) // 2
-                mid_y = (cy + aruco_center[1]) // 2
-                mid_pt = (mid_x, mid_y)
-                cv2.putText(frame, f"{dist_cm:.1f} cm", mid_pt,
-                            cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
-                locked_target["dist_cm"] = dist_cm
+                bbox = obs.get("bbox", (0, 0, 0, 0))
+                if len(bbox) >= 4:
+                    bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
+                else:
+                    bx, by, bw, bh = 0, 0, 0, 0
+
+                cv2.putText(frame, label, (bx, max(18, by - 8)),
+                            cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
 
     @staticmethod
-    def draw_status_header(frame, success, depth_z, last_z, mode):
+    def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False):
         h, w = frame.shape[:2]
-        if success and depth_z is not None:
-            text = f"Plane Z = {depth_z:.3f} m ({depth_z * 100:.1f} cm) [CALIBRATED]"
-            cv2.putText(frame, text, (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 0), 2)
-        elif last_z is not None:
-            status = f"Plane Z (Cached) = {last_z:.3f} m ({last_z * 100:.1f} cm)"
-            cv2.putText(frame, status, (20, 35), cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 255, 200), 2)
-        else:
-            cv2.putText(frame, "Select an object with ArUco visible to estimate Z", (20, 35), 
-                        cv2.FONT_HERSHEY_SIMPLEX, 0.65, (0, 140, 255), 2)
+        cv2.rectangle(frame, (0, 0), (w, 28), (15, 20, 28), -1)
 
-        cv2.putText(frame, f"Active Mode: {mode}", (20, int(h - 20)),
-                    cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 200, 0), 2)
+        if is_locked:
+            aruco_txt = "ArUco: FROZEN (LOCKED)"
+            aruco_color = (0, 200, 255) # Cian
+        else:
+            aruco_txt = f"ArUco: {'LOCKED' if success else 'SEARCHING'}"
+            aruco_color = (0, 255, 0) if success else (0, 0, 255)
+
+        cv2.putText(frame, aruco_txt, (10, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, aruco_color, 1)
+
+        z_val = depth_z if depth_z is not None else last_valid_z
+        if z_val is not None:
+            z_num = float(np.squeeze(z_val))
+            z_display = f"{z_num * 100.0:.1f} cm"
+        else:
+            z_display = "--"
+
+        cv2.putText(frame, f"Plane Z: {z_display}", (190, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        cv2.putText(frame, f"Seg: {str(seg_mode)}", (350, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 200, 255), 1)

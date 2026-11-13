@@ -1,0 +1,107 @@
+import time
+import cv2
+import numpy as np
+from src.state import state
+from src.renderer import FrameRenderer
+from src.geometry import MetricGeometry
+
+def to_scalar(val, default=0.0):
+    if val is None:
+        return default
+    if isinstance(val, (int, float, np.floating, np.integer)):
+        return float(val)
+    arr = np.asarray(val).flatten()
+    if len(arr) > 0:
+        return float(arr[0])
+    return default
+
+def generate_frames():
+    while True:
+        if not state.cap.isOpened():
+            time.sleep(0.05)
+            continue
+
+        ret, frame = state.cap.read()
+        if not ret or frame is None:
+            time.sleep(0.03)
+            continue
+
+        now = time.time()
+        dt = min(0.04, now - state.last_time)
+        state.last_time = now
+
+        h, w = frame.shape[:2]
+        state.last_frame_shape = (h, w)
+
+        try:
+            is_locked = state.locked_target is not None
+
+            if is_locked:
+                # --- ESTADO BLOQUEADO ---
+                # Congela los cálculos de ArUco y la detección de obstáculos
+                success = True if state.last_rvec is not None else False
+                depth_z = state.last_valid_depth_z
+                obstacles_to_draw = []
+            else:
+                # --- ESTADO LIBRE / BÚSQUEDA ---
+                success, rvec, tvec, depth_z, corners, ids, cam_mat = state.estimator.estimate_pose(frame)
+                
+                if success and depth_z is not None and corners is not None and len(corners) > 0:
+                    state.last_valid_depth_z = to_scalar(depth_z)
+                    state.last_rvec = rvec
+                    state.last_tvec = tvec
+                    
+                    c_arr = np.asarray(corners).reshape((-1, 2))
+                    state.last_aruco_center = (int(np.mean(c_arr[:, 0])), int(np.mean(c_arr[:, 1])))
+                    
+                    cv2.aruco.drawDetectedMarkers(frame, corners, ids)
+                    cv2.drawFrameAxes(frame, cam_mat, state.estimator.dist_coeffs, rvec, tvec, float(state.estimator.marker_size) * 0.75)
+
+                if state.detection_mode == "OTSU":
+                    state.current_obstacles, _ = state.otsu_detector.detect_obstacles(frame, corners if success else None)
+                else:
+                    state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners if success else None)
+                obstacles_to_draw = state.current_obstacles
+
+            # Renderizado del marco
+            FrameRenderer.draw_obstacles(
+                frame, 
+                obstacles_to_draw, 
+                locked_target=state.locked_target,
+                depth_z=state.last_valid_depth_z, 
+                focal_length=state.estimator.focal_length, 
+                aruco_center=state.last_aruco_center
+            )
+
+            # Encabezado superior
+            FrameRenderer.draw_status_header(
+                frame, 
+                success, 
+                depth_z=state.last_valid_depth_z if is_locked else depth_z, 
+                last_valid_z=state.last_valid_depth_z, 
+                seg_mode=state.detection_mode,
+                is_locked=is_locked
+            )
+
+            # Telemetría
+            state.telemetry["mode"] = state.detection_mode
+            state.telemetry["plane_z_cm"] = round(to_scalar(state.last_valid_depth_z) * 100.0, 1) if state.last_valid_depth_z is not None else None
+            state.telemetry["locked"] = is_locked
+
+            if is_locked:
+                state.telemetry["target"] = {
+                    "name": state.locked_target["name"],
+                    "w_cm": state.locked_target.get("w_cm"),
+                    "h_cm": state.locked_target.get("h_cm"),
+                    "unit": state.locked_target.get("unit", "cm"),
+                    "z_plane_cm": state.locked_target.get("z_plane_cm")
+                }
+            else:
+                state.telemetry["target"] = None
+
+        except Exception as err:
+            print(f"[Streaming Error] {err}")
+
+        _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        yield (b'--frame\r\n'
+               b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')

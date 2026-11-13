@@ -5,7 +5,6 @@ class ObstacleDetector:
     def __init__(self, min_area=800, max_area_ratio=0.85):
         self.min_area = min_area
         self.max_area_ratio = max_area_ratio
-        self.selected_index = None
         self.kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5))
 
     def detect_obstacles(self, frame, aruco_corners=None):
@@ -19,7 +18,7 @@ class ObstacleDetector:
         # Otsu thresholding
         _, thresh = cv2.threshold(blurred, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
 
-        # Morphological filtering to remove pepper noise and fill small holes
+        # Morphological operations
         thresh_clean = cv2.morphologyEx(thresh, cv2.MORPH_OPEN, self.kernel)
         thresh_clean = cv2.morphologyEx(thresh_clean, cv2.MORPH_CLOSE, self.kernel)
 
@@ -31,7 +30,6 @@ class ObstacleDetector:
             if self.min_area < area < max_area:
                 x, y, bw, bh = cv2.boundingRect(cnt)
 
-                # Ignore the region if it overlaps the ArUco marker
                 if aruco_corners is not None and len(aruco_corners) > 0:
                     pts = aruco_corners[0].reshape((4, 2))
                     mx, my = np.mean(pts[:, 0]), np.mean(pts[:, 1])
