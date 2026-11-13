@@ -3,86 +3,101 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SYS840 - AR Physical Simulator Dashboard</title>
-    <link rel="stylesheet" href="/static/css/style.css">
-    <link href="[suspicious link removed]" rel="stylesheet">
+    <title>SYS840 - Paso 1: Modo Detección e Inspección</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=4">
 </head>
 <body>
     <div class="app-container">
-        <!-- Encabezado superior -->
-        <header class="navbar">
-            <div class="logo">
-                <span class="badge">SYS840</span>
-                <h2>AR Physical Simulator & Metric Inspector</h2>
-            </div>
-            <div class="status-indicator">
-                <span id="plane-status-dot" class="dot"></span>
-                <span id="plane-status-text">Buscando ArUco...</span>
-            </div>
-        </header>
-
-        <!-- Cuerpo principal dividido en video y panel -->
-        <main class="main-content">
-            <div class="visual-workspace">
-                <section class="video-container">
-                    <div class="video-wrapper">
-                        <img id="videoStream" src="/video_feed" alt="AR Stream Cámara">
-                        <div class="video-overlay-hint">Haz clic en un objeto para fijar mediciones</div>
-                    </div>
-                </section>
-
-                <section class="inspection-panel" aria-label="Procesamiento y mediciones del objeto">
-                    <header class="inspection-header">
-                        <div>
-                            <h3>Procesamiento y objeto seleccionado</h3>
-                            <p id="processingModeLabel">Máscara del método activo</p>
-                        </div>
-                        <button id="unlockBtn" class="btn-secondary" type="button" disabled>Desbloquear</button>
-                    </header>
-
-                    <div class="inspection-grid">
-                        <div class="preview-section">
-                            <h4>Máscara procesada</h4>
-                            <div class="processing-preview-wrap">
-                                <img id="processingPreview" src="/api/processing-preview" alt="Máscara procesada por el método seleccionado">
-                            </div>
-                        </div>
-
-                        <div class="selected-object-section">
-                            <h4>Mediciones</h4>
-                            <div id="telemetryContent" class="telemetry-body empty">
-                                <p class="placeholder-text">Selecciona un objeto en el video para ver sus medidas.</p>
-                            </div>
-                        </div>
-                    </div>
-                </section>
+        <!-- Panel Izquierdo: Visualización del Video -->
+        <div class="viewport-section">
+            <header class="main-header">
+                <h2>SYS840: AR Metric Engine — Paso 1: Detección</h2>
+                <span class="badge" id="systemStatus">Detección Activa</span>
+            </header>
+            
+            <div class="video-container">
+                <img id="videoFeed" src="/video_feed" alt="Video Stream" onclick="onVideoClick(event)">
             </div>
 
-            <aside class="control-sidebar">
-                <div class="card">
-                    <h3>Calibración de Cámara</h3>
+            <div class="tool-selector-bar">
+                <button type="button" id="toolDetectBtn" class="tool-btn active">🎯 1. Modo Detección e Inspección</button>
+                <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled>⚽ 2. Simulación Física (Desactivado)</button>
+            </div>
+        </div>
+
+        <!-- Panel Derecho: Configuración por Pestañas Integradas -->
+        <aside class="control-panel">
+            <div class="card highlight-card">
+                <h3>🔍 Panel de Detección e Inspección</h3>
+                
+                <!-- Barra de Pestañas -->
+                <div class="tab-header">
+                    <button type="button" class="tab-btn active" id="tabBtnCalib" data-tab="tabCalibration" onclick="switchTab('tabCalibration')">📐 Calibración</button>
+                    <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" onclick="switchTab('tabAlgorithms')">🤖 Algoritmos</button>
+                    <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" onclick="switchTab('tabSelectedObject')">📌 Objeto Seleccionado</button>
+                </div>
+
+                <!-- Pestaña 1: Calibración -->
+                <div id="tabCalibration" class="tab-content">
                     <div class="form-group">
                         <label for="focalInput">Distancia Focal (px):</label>
-                        <input type="number" id="focalInput" value="1000" step="50">
+                        <input type="number" id="focalInput" value="800" step="10">
                     </div>
                     <div class="form-group">
                         <label for="sizeInput">Tamaño Marcador ArUco (cm):</label>
                         <input type="number" id="sizeInput" value="12" step="0.5">
                     </div>
+                    <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibration()">Actualizar Calibración</button>
                 </div>
 
-                <div class="card">
-                    <h3>Método de Segmentación</h3>
-                    <div class="mode-buttons">
-                        <button class="mode-btn" data-mode="OTSU_GLOBAL">1. Otsu Global (Curso)</button>
-                        <button class="mode-btn" data-mode="YOLO_OTSU">2. YOLO + Otsu (Híbrido)</button>
-                        <button class="mode-btn active" data-mode="YOLO_SEG">3. YOLOv8-Seg (IA)</button>
+                <!-- Pestaña 2: Algoritmos -->
+                <div id="tabAlgorithms" class="tab-content hidden">
+                    <div class="form-group">
+                        <label for="segModeSelect">Modelo de Segmentación:</label>
+                        <select id="segModeSelect" onchange="changeSegMode(this.value)">
+                            <option value="YOLO" selected>YOLOv8-seg (Segmentación IA)</option>
+                            <option value="OTSU">Otsu Thresholding (Procesamiento Clásico)</option>
+                        </select>
                     </div>
+                    <p class="caption-text">
+                        <strong>Nota:</strong> Al cambiar el algoritmo se reiniciará la detección y se deseleccionará cualquier objeto.
+                    </p>
                 </div>
-            </aside>
-        </main>
+
+                <!-- Pestaña 3: Objeto Seleccionado -->
+                <div id="tabSelectedObject" class="tab-content hidden">
+                    <div class="telemetry-block">
+                        <div class="telemetry-row highlight-row">
+                            <span>Estado Selección:</span>
+                            <strong id="targetStatusVal">Buscando objeto...</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Objeto Bloqueado:</span>
+                            <strong id="targetNameVal">Ninguno</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Ancho (W):</span>
+                            <strong id="targetWidthVal">-- cm</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Alto (H):</span>
+                            <strong id="targetHeightVal">-- cm</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Profundidad (Z ArUco):</span>
+                            <strong id="targetDepthVal">-- cm</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Píxel de Clic (u, v):</span>
+                            <strong id="clickPixelVal">--</strong>
+                        </div>
+                    </div>
+                    <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Desbloquear Objeto</button>
+                </div>
+            </div>
+        </aside>
     </div>
 
-    <script src="/static/js/app.js"></script>
+    <script src="/static/js/app.js?v=4"></script>
 </body>
 </html>
