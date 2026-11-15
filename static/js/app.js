@@ -3,6 +3,38 @@ let currentCameraSide = "FRONTAL";
 let currentActiveTool = "DETECT";
 let isObjectLocked = false;
 
+// 🟢 Objeto global con el estado de calibración fijo
+window.globalCalibration = {
+    focal: 800,
+    size: 12.0,
+    tilt: 0.0,
+    side: "FRONTAL",
+    cam3D: { x: 0.0, y: 0.0, z: 0.0 },
+    isCalibrated: false
+};
+
+// 🟢 Renderizar los valores del estado global en la interfaz de Calibración
+window.renderCalibrationUI = function() {
+    const cal = window.globalCalibration;
+    
+    const focalElem = document.getElementById("savedFocalVal");
+    if (focalElem) focalElem.textContent = `${cal.focal} px`;
+
+    const sizeElem = document.getElementById("savedSizeVal");
+    if (sizeElem) sizeElem.textContent = `${Number(cal.size).toFixed(1)} cm`;
+
+    const tiltElem = document.getElementById("savedTiltVal");
+    if (tiltElem) tiltElem.textContent = `${Number(cal.tilt).toFixed(1)}°`;
+
+    const sideElem = document.getElementById("savedSideVal");
+    if (sideElem) sideElem.textContent = cal.side;
+
+    const cam3DElem = document.getElementById("savedCam3DVal");
+    if (cam3DElem) {
+        cam3DElem.textContent = `X:${cal.cam3D.x}, Y:${cal.cam3D.y}, Z:${cal.cam3D.z} cm`;
+    }
+};
+
 window.switchTool = function(toolName) {
     if (toolName === "PHYSICS" && !isObjectLocked) {
         console.warn("[JS] No se puede activar Simulación Física sin un objeto bloqueado.");
@@ -111,15 +143,31 @@ window.setCameraSide2D = function(side) {
     });
 };
 
-window.changeSegMode = function(newMode) {
-    fetch("/api/mode", {
+window.changeSegMode = function() {
+    const mode = document.getElementById("segModeSelect")?.value || "YOLO";
+    const focal = document.getElementById("focalInput")?.value || "800";
+    const size = document.getElementById("sizeInput")?.value || "12";
+
+    fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: newMode })
+        body: JSON.stringify({
+            focal: String(focal),
+            size: String(size),
+            mode: mode,
+            projection: typeof currentProjectionMode !== 'undefined' ? currentProjectionMode : "2D"
+        })
     })
-    .then(() => window.resetSelectionUI());
+    .then(res => res.json())
+    .then(() => {
+        window.resetSelectionUI();
+        // 🟢 Llamada bajo demanda al cambiar de modelo
+        window.updateTelemetry();
+    })
+    .catch(err => console.error("[JS Error - Mode]", err));
 };
 
+// Actualizar parámetros de calibración y guardarlos como valores predefinidos
 window.applyCalibrationAndReset = function() {
     const focal = document.getElementById("focalInput")?.value || "800";
     const size = document.getElementById("sizeInput")?.value || "12";
@@ -131,9 +179,17 @@ window.applyCalibrationAndReset = function() {
         body: JSON.stringify({
             focal: String(focal),
             size: String(size),
-            mode: mode
+            mode: mode,
+            projection: typeof currentProjectionMode !== 'undefined' ? currentProjectionMode : "2D"
         })
-    });
+    })
+    .then(res => res.json())
+    .then(() => {
+        window.resetSelectionUI();
+        // 🟢 Llamada bajo demanda al calibrar
+        window.updateTelemetry();
+    })
+    .catch(err => console.error("[JS Error - Config]", err));
 };
 
 window.updatePhysicsParams = function() {
@@ -161,6 +217,13 @@ window.unlockObject = function() {
 };
 
 window.resetSelectionUI = function() {
+    fetch("/api/unlock", { method: "POST" })
+        .then(() => {
+            // 🟢 Refrescar telemetría tras notificar el desbloqueo al servidor
+            window.updateTelemetry();
+        })
+        .catch(() => {});
+
     isObjectLocked = false;
     window.switchTool("DETECT");
 
@@ -254,7 +317,16 @@ window.onVideoClick = function(evt) {
                 document.getElementById("targetWidthVal").textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
                 document.getElementById("targetHeightVal").textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
                 document.getElementById("targetDepthVal").textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
-                document.getElementById("targetAngleVal").textContent = `${data.target.tilt_angle_deg ?? 0.0}°`;
+                
+                // Obtener el valor del ángulo (de target o de la raíz del objeto)
+                const tiltVal = data.target.tilt_angle_deg ?? data.tilt_angle_deg ?? 0.0;
+                document.getElementById("targetAngleVal").textContent = `${tiltVal}°`;
+
+                // 🟢 Actualizar el ángulo en la pestaña de Calibración
+                const savedTilt = document.getElementById("savedTiltVal");
+                if (savedTilt) {
+                    savedTilt.textContent = `${tiltVal}°`;
+                }
 
                 if (data.comparison) {
                     document.getElementById("compWVal").textContent = data.comparison.ancho;
@@ -270,45 +342,35 @@ window.onVideoClick = function(evt) {
     }
 };
 
-setInterval(() => {
-    fetch("/api/telemetry")
+// Función para consultar /api/telemetry solo cuando ocurre un evento
+window.updateTelemetry = function() {
+    return fetch("/api/telemetry")
         .then(res => res.json())
         .then(t => {
-            const camPosElem = document.getElementById("camPos3DVal");
-            const planeZElem = document.getElementById("planeZ3DVal");
-            const sideAutoElem = document.getElementById("cameraSideAutoVal");
-
-            if (t.cam_pos_3d && camPosElem) {
-                camPosElem.textContent = `X:${t.cam_pos_3d.x_cm}, Y:${t.cam_pos_3d.y_cm}, Z:${t.cam_pos_3d.z_cm} cm`;
+            if (t.focal_length_px) {
+                const elem = document.getElementById("savedFocalVal");
+                if (elem) elem.textContent = `${t.focal_length_px} px`;
             }
-
-            if (t.plane_z_cm !== null && t.plane_z_cm !== undefined && planeZElem) {
-                planeZElem.textContent = `${t.plane_z_cm} cm`;
+            if (t.marker_size_cm) {
+                const elem = document.getElementById("savedSizeVal");
+                if (elem) elem.textContent = `${Number(t.marker_size_cm).toFixed(1)} cm`;
             }
-
-            if (t.camera_side_2d && sideAutoElem) {
-                sideAutoElem.textContent = t.camera_side_2d;
+            if (t.tilt_angle_deg !== undefined && t.tilt_angle_deg !== null) {
+                const savedTilt = document.getElementById("savedTiltVal");
+                if (savedTilt) savedTilt.textContent = `${Number(t.tilt_angle_deg).toFixed(1)}°`;
             }
-
-            // Gestión de disponibilidad del botón de la herramienta de pelota
-            const btnBall = document.getElementById("toolBallBtn");
-            if (btnBall) {
-                if (t.locked) {
-                    isObjectLocked = true;
-                    btnBall.disabled = false;
-                    btnBall.classList.remove("disabled");
-                } else {
-                    isObjectLocked = false;
-                    btnBall.disabled = true;
-                    btnBall.classList.add("disabled");
-                    if (currentActiveTool === "PHYSICS") {
-                        window.switchTool("DETECT");
-                    }
-                }
+            if (t.camera_side_2d) {
+                const savedSide = document.getElementById("savedSideVal");
+                if (savedSide) savedSide.textContent = t.camera_side_2d;
             }
+            if (t.cam_pos_3d) {
+                const savedCam3D = document.getElementById("savedCam3DVal");
+                if (savedCam3D) savedCam3D.textContent = `X:${t.cam_pos_3d.x_cm}, Y:${t.cam_pos_3d.y_cm}, Z:${t.cam_pos_3d.z_cm} cm`;
+            }
+            return t;
         })
-        .catch(() => {});
-}, 150);
+        .catch(err => console.error("[JS Error - Telemetry]", err));
+};
 
 document.addEventListener("DOMContentLoaded", () => {
     fetch("/api/tool", {
