@@ -1,8 +1,45 @@
-// --- FUNCIONES GLOBALES INMEDIATAS ---
+let currentProjectionMode = "2D";
+let currentCameraSide = "FRONTAL";
+let currentActiveTool = "DETECT";
+let isObjectLocked = false;
+
+window.switchTool = function(toolName) {
+    if (toolName === "PHYSICS" && !isObjectLocked) {
+        console.warn("[JS] No se puede activar Simulación Física sin un objeto bloqueado.");
+        return;
+    }
+
+    currentActiveTool = toolName;
+    console.log("[JS] Cambiando Herramienta a:", toolName);
+
+    const btnDetect = document.getElementById("toolDetectBtn");
+    const btnBall = document.getElementById("toolBallBtn");
+    const physicsPanel = document.getElementById("physicsPanel");
+
+    if (toolName === "PHYSICS") {
+        btnBall.classList.add("active");
+        btnDetect.classList.remove("active");
+        if (physicsPanel) {
+            physicsPanel.classList.remove("hidden");
+            physicsPanel.style.display = "block";
+        }
+    } else {
+        btnDetect.classList.add("active");
+        btnBall.classList.remove("active");
+        if (physicsPanel) {
+            physicsPanel.classList.add("hidden");
+            physicsPanel.style.display = "none";
+        }
+    }
+
+    fetch("/api/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool: toolName })
+    });
+};
 
 window.switchTab = function(targetTabId) {
-    console.log("[JS] Cambiando a pestaña:", targetTabId);
-
     const tabs = ["tabCalibration", "tabAlgorithms", "tabSelectedObject"];
     tabs.forEach(tabId => {
         const content = document.getElementById(tabId);
@@ -27,23 +64,63 @@ window.switchTab = function(targetTabId) {
     });
 };
 
+window.setProjectionMode = function(mode) {
+    currentProjectionMode = mode;
+    const btn2D = document.getElementById("btnMode2D");
+    const btn3D = document.getElementById("btnMode3D");
+    const panel2D = document.getElementById("panel2DControls");
+    const panel3D = document.getElementById("panel3DControls");
+
+    if (mode === "2D") {
+        if (btn2D) btn2D.classList.add("active");
+        if (btn3D) btn3D.classList.remove("active");
+        if (panel2D) {
+            panel2D.classList.remove("hidden");
+            panel2D.style.display = "block";
+        }
+        if (panel3D) {
+            panel3D.classList.add("hidden");
+            panel3D.style.display = "none";
+        }
+    } else {
+        if (btn3D) btn3D.classList.add("active");
+        if (btn2D) btn2D.classList.remove("active");
+        if (panel3D) {
+            panel3D.classList.remove("hidden");
+            panel3D.style.display = "block";
+        }
+        if (panel2D) {
+            panel2D.classList.add("hidden");
+            panel2D.style.display = "none";
+        }
+    }
+
+    fetch("/api/projection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projection_mode: mode, camera_side: currentCameraSide })
+    });
+};
+
+window.setCameraSide2D = function(side) {
+    currentCameraSide = side;
+    fetch("/api/projection", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projection_mode: currentProjectionMode, camera_side: side })
+    });
+};
+
 window.changeSegMode = function(newMode) {
-    console.log("[JS] Cambiando modelo de segmentación a:", newMode);
     fetch("/api/mode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode: newMode })
     })
-    .then(res => res.json())
-    .then(data => {
-        console.log("[JS] Modo actualizado en servidor:", data);
-        window.resetSelectionUI();
-    })
-    .catch(err => console.error("[JS] Error cambiando modo:", err));
+    .then(() => window.resetSelectionUI());
 };
 
 window.applyCalibration = function() {
-    console.log("[JS] Aplicando calibración...");
     const focal = document.getElementById("focalInput")?.value || "800";
     const size = document.getElementById("sizeInput")?.value || "12";
     const mode = document.getElementById("segModeSelect")?.value || "YOLO";
@@ -51,40 +128,63 @@ window.applyCalibration = function() {
     fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ focal: String(focal), size: String(size), mode: mode })
-    })
-    .then(res => res.json())
-    .then(data => console.log("[JS] Calibración guardada:", data))
-    .catch(err => console.error("[JS] Error en calibración:", err));
+        body: JSON.stringify({
+            focal: String(focal),
+            size: String(size),
+            mode: mode
+        })
+    });
+};
+
+window.updatePhysicsParams = function() {
+    const g = document.getElementById("gravityInput")?.value || "980";
+    const rest = document.getElementById("restitutionInput")?.value || "0.75";
+
+    fetch("/api/physics/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gravity: parseFloat(g), restitution: parseFloat(rest) })
+    });
+};
+
+window.resetPhysicsBall = function() {
+    fetch("/api/tool", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tool: "PHYSICS" })
+    });
 };
 
 window.unlockObject = function() {
-    console.log("[JS] Desbloqueando objeto...");
     fetch("/api/unlock", { method: "POST" })
-        .then(() => window.resetSelectionUI())
-        .catch(err => console.error("[JS] Error desbloqueando:", err));
+        .then(() => window.resetSelectionUI());
 };
 
 window.resetSelectionUI = function() {
+    isObjectLocked = false;
+    window.switchTool("DETECT");
+
+    const btnBall = document.getElementById("toolBallBtn");
+    if (btnBall) {
+        btnBall.disabled = true;
+        btnBall.classList.add("disabled");
+    }
+
     const status = document.getElementById("targetStatusVal");
     if (status) {
         status.textContent = "Buscando objeto...";
         status.style.color = "#3fb950";
     }
-    const name = document.getElementById("targetNameVal");
-    if (name) name.textContent = "Ninguno";
 
-    const w = document.getElementById("targetWidthVal");
-    if (w) w.textContent = "-- cm";
+    document.getElementById("targetNameVal").textContent = "Ninguno";
+    document.getElementById("targetWidthVal").textContent = "-- cm";
+    document.getElementById("targetHeightVal").textContent = "-- cm";
+    document.getElementById("targetDepthVal").textContent = "-- cm";
+    document.getElementById("targetAngleVal").textContent = "--°";
 
-    const h = document.getElementById("targetHeightVal");
-    if (h) h.textContent = "-- cm";
-
-    const z = document.getElementById("targetDepthVal");
-    if (z) z.textContent = "-- cm";
-
-    const px = document.getElementById("clickPixelVal");
-    if (px) px.textContent = "--";
+    document.getElementById("compWVal").textContent = "--";
+    document.getElementById("compHVal").textContent = "--";
+    document.getElementById("compLVal").textContent = "--";
 };
 
 window.onVideoClick = function(evt) {
@@ -94,7 +194,6 @@ window.onVideoClick = function(evt) {
     const rect = videoFeed.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
 
-    // Compensación por Aspect-Ratio de la imagen
     const natW = videoFeed.naturalWidth || 640;
     const natH = videoFeed.naturalHeight || 480;
     const videoAspect = natW / natH;
@@ -119,45 +218,97 @@ window.onVideoClick = function(evt) {
     const x_ratio = Math.max(0.0, Math.min(1.0, clickX / renderW));
     const y_ratio = Math.max(0.0, Math.min(1.0, clickY / renderH));
 
-    console.log(`[JS] Clic relativo: (${clickX.toFixed(0)}, ${clickY.toFixed(0)}) px -> Ratios: [${x_ratio.toFixed(3)}, ${y_ratio.toFixed(3)}]`);
+    if (currentActiveTool === "PHYSICS") {
+        // Lanzamiento interactivo de la pelota en modo físico
+        fetch("/api/physics/drop", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
+        });
+    } else {
+        // Selección de objeto en modo detección
+        fetch("/api/select", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data && data.locked && data.target) {
+                isObjectLocked = true;
+                
+                // Activar el botón de la pelota
+                const btnBall = document.getElementById("toolBallBtn");
+                if (btnBall) {
+                    btnBall.disabled = false;
+                    btnBall.classList.remove("disabled");
+                }
 
-    fetch("/api/select", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
-    })
-    .then(res => res.json())
-    .then(data => {
-        console.log("[JS] Respuesta de /api/select:", data);
-        if (data && data.locked && data.target) {
-            const status = document.getElementById("targetStatusVal");
-            if (status) {
-                status.textContent = "🔒 FIJADO Y BLOQUEADO";
-                status.style.color = "#f85149";
+                const status = document.getElementById("targetStatusVal");
+                if (status) {
+                    status.textContent = "🔒 FIJADO Y BLOQUEADO";
+                    status.style.color = "#f85149";
+                }
+
+                document.getElementById("targetNameVal").textContent = data.target.name || "Objeto";
+                document.getElementById("targetWidthVal").textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
+                document.getElementById("targetHeightVal").textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
+                document.getElementById("targetDepthVal").textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
+                document.getElementById("targetAngleVal").textContent = `${data.target.tilt_angle_deg ?? 0.0}°`;
+
+                if (data.comparison) {
+                    document.getElementById("compWVal").textContent = data.comparison.ancho;
+                    document.getElementById("compHVal").textContent = data.comparison.alto;
+                    document.getElementById("compLVal").textContent = data.comparison.largo;
+                }
+
+                window.switchTab("tabSelectedObject");
+            } else {
+                window.resetSelectionUI();
             }
-            const name = document.getElementById("targetNameVal");
-            if (name) name.textContent = data.target.name || "Objeto";
-
-            const w = document.getElementById("targetWidthVal");
-            if (w) w.textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
-
-            const h = document.getElementById("targetHeightVal");
-            if (h) h.textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
-
-            const z = document.getElementById("targetDepthVal");
-            if (z) z.textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
-
-            const px = document.getElementById("clickPixelVal");
-            if (px) px.textContent = `(${data.click_u ?? Math.round(x_ratio * natW)}, ${data.click_v ?? Math.round(y_ratio * natH)}) px`;
-
-            // Conmutación automática a la pestaña 3
-            window.switchTab("tabSelectedObject");
-        } else {
-            window.resetSelectionUI();
-        }
-    })
-    .catch(err => console.error("[JS] Error seleccionando:", err));
+        });
+    }
 };
+
+setInterval(() => {
+    fetch("/api/telemetry")
+        .then(res => res.json())
+        .then(t => {
+            const camPosElem = document.getElementById("camPos3DVal");
+            const planeZElem = document.getElementById("planeZ3DVal");
+            const sideAutoElem = document.getElementById("cameraSideAutoVal");
+
+            if (t.cam_pos_3d && camPosElem) {
+                camPosElem.textContent = `X:${t.cam_pos_3d.x_cm}, Y:${t.cam_pos_3d.y_cm}, Z:${t.cam_pos_3d.z_cm} cm`;
+            }
+
+            if (t.plane_z_cm !== null && t.plane_z_cm !== undefined && planeZElem) {
+                planeZElem.textContent = `${t.plane_z_cm} cm`;
+            }
+
+            if (t.camera_side_2d && sideAutoElem) {
+                sideAutoElem.textContent = t.camera_side_2d;
+            }
+
+            // Gestión de disponibilidad del botón de la herramienta de pelota
+            const btnBall = document.getElementById("toolBallBtn");
+            if (btnBall) {
+                if (t.locked) {
+                    isObjectLocked = true;
+                    btnBall.disabled = false;
+                    btnBall.classList.remove("disabled");
+                } else {
+                    isObjectLocked = false;
+                    btnBall.disabled = true;
+                    btnBall.classList.add("disabled");
+                    if (currentActiveTool === "PHYSICS") {
+                        window.switchTool("DETECT");
+                    }
+                }
+            }
+        })
+        .catch(() => {});
+}, 150);
 
 document.addEventListener("DOMContentLoaded", () => {
     fetch("/api/tool", {
