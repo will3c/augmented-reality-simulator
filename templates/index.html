@@ -47,7 +47,19 @@
                         <label for="sizeInput">Tamaño Marcador ArUco (cm):</label>
                         <input type="number" id="sizeInput" value="12" step="0.5">
                     </div>
-                    <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibration()">Actualizar Calibración</button>
+
+                    <div class="card-saved-values">
+                        <h4>📌 Calibración en Memoria</h4>
+                        <div class="telemetry-row"><span>Focal:</span> <strong id="savedFocalVal">800 px</strong></div>
+                        <div class="telemetry-row"><span>Marcador:</span> <strong id="savedSizeVal">12.0 cm</strong></div>
+                        <div class="telemetry-row"><span>Inclinación (θ):</span> <strong id="savedTiltVal">0.0°</strong></div>
+                        <div class="telemetry-row"><span>Orientación:</span> <strong id="savedSideVal">FRONTAL</strong></div>
+                        <div class="telemetry-row"><span>Posición 3D:</span> <strong id="savedCam3DVal">X:--, Y:--, Z:-- cm</strong></div>
+                    </div>
+
+                    <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
+                        🔄 Actualizar Calibración y Reiniciar
+                    </button>
                 </div>
 
                 <div id="tabAlgorithms" class="tab-content hidden">
@@ -101,14 +113,6 @@
                     <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Modo 3D (ArUco)</button>
                 </div>
 
-                <div id="panel2DControls" class="projection-subpanel">
-                    <div class="telemetry-block">
-                        <div class="telemetry-row highlight-row">
-                            <span>Orientación Cámara (Auto 2D):</span>
-                            <strong id="cameraSideAutoVal">FRONTAL</strong>
-                        </div>
-                    </div>
-                </div>
 
                 <div id="panel3DControls" class="projection-subpanel hidden">
                     <div class="telemetry-block">
