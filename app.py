@@ -17,7 +17,6 @@ templates = Jinja2Templates(directory="templates")
 class ConfigUpdateModel(BaseModel):
     focal: str
     size: str
-    object_height: str = "2.5"
     mode: str = "YOLO"
 
 class ModeUpdate(BaseModel):
@@ -27,8 +26,13 @@ class ProjectionUpdate(BaseModel):
     projection_mode: str
     camera_side: str
 
-# Variable global para guardar la altura del objeto
-state.object_height_cm = 2.5
+class PhysicsConfigModel(BaseModel):
+    gravity: float = 980.0
+    restitution: float = 0.75
+
+class BallDropModel(BaseModel):
+    x_ratio: float
+    y_ratio: float
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
@@ -51,6 +55,40 @@ async def get_telemetry():
         state.telemetry["tilt_angle_deg"] = 0.0
     return JSONResponse(state.telemetry)
 
+@app.post("/api/tool")
+async def update_tool(t: ToolUpdate):
+    """Cambio entre Herramienta 1 (DETECT) y Herramienta 2 (PHYSICS)."""
+    requested_tool = str(t.tool).strip().upper()
+    if requested_tool == "PHYSICS":
+        if state.locked_target is None:
+            return {"status": "error", "message": "Debe bloquear un objeto antes de activar la simulación física.", "tool": "DETECT"}
+        state.active_tool = "PHYSICS"
+    else:
+        state.active_tool = "DETECT"
+        state.physics.reset()
+
+    state.telemetry["tool"] = state.active_tool
+    state.telemetry["physics_active"] = state.physics.active
+    return {"status": "success", "tool": state.active_tool}
+
+@app.post("/api/physics/config")
+async def update_physics_config(cfg: PhysicsConfigModel):
+    state.physics.gravity = float(cfg.gravity)
+    state.physics.restitution = float(cfg.restitution)
+    return {"status": "success", "gravity": state.physics.gravity, "restitution": state.physics.restitution}
+
+@app.post("/api/physics/drop")
+async def drop_ball(drop: BallDropModel):
+    h_frame, w_frame = state.last_frame_shape
+    if h_frame == 0 or w_frame == 0:
+        h_frame, w_frame = 480, 640
+
+    u = int(drop.x_ratio * w_frame)
+    v = int(drop.y_ratio * h_frame)
+
+    state.physics.spawn_ball(u, v)
+    return {"status": "success", "spawn_u": u, "spawn_v": v}
+
 @app.post("/api/projection")
 async def update_projection(p: ProjectionUpdate):
     state.projection_method = p.projection_mode
@@ -64,35 +102,27 @@ async def update_mode(m: ModeUpdate):
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
         state.locked_target = None
+        state.active_tool = "DETECT"
+        state.physics.reset()
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
+        state.telemetry["tool"] = "DETECT"
         state.telemetry["mode"] = state.detection_mode
     return {"status": "success", "mode": state.detection_mode}
-
-@app.post("/api/tool")
-async def update_tool(t: ToolUpdate):
-    state.active_tool = "DETECT"
-    state.physics.reset()
-    state.telemetry["tool"] = "DETECT"
-    state.telemetry["physics_active"] = False
-    return {"status": "success", "tool": "DETECT"}
 
 @app.post("/api/config")
 async def update_config(config: ConfigUpdateModel):
     state.estimator.update_calibration(config.focal, config.size)
-    try:
-        state.object_height_cm = float(config.object_height)
-    except ValueError:
-        state.object_height_cm = 2.5
-
     new_mode = str(config.mode).strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
         state.locked_target = None
+        state.active_tool = "DETECT"
+        state.physics.reset()
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
     state.telemetry["mode"] = state.detection_mode
-    return {"status": "success", "mode": state.detection_mode, "object_height_cm": state.object_height_cm}
+    return {"status": "success", "mode": state.detection_mode}
 
 @app.post("/api/select")
 async def handle_select(click: ClickTarget):
@@ -115,8 +145,11 @@ async def handle_select(click: ClickTarget):
 
         cnt = np.ascontiguousarray(obs["contour"], dtype=np.int32)
         bbox = obs.get("bbox", (0, 0, 0, 0))
-        bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
-
+        if len(bbox) >= 4:
+            bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
+        else:
+            bx, by, bw, bh = 0, 0, 0, 0
+        
         dist_poly = cv2.pointPolygonTest(cnt, (float(u), float(v)), True)
         in_bbox = ((bx - 50) <= u <= (bx + bw + 50)) and ((by - 50) <= v <= (by + bh + 50))
 
@@ -146,8 +179,7 @@ async def handle_select(click: ClickTarget):
 
         if state.last_rvec is not None and state.last_tvec is not None:
             w_cm, h_cm = MetricGeometry.measure_object_on_plane(
-                found_obs["contour"], state.last_rvec, state.last_tvec, state.estimator.cam_matrix,
-                object_height_cm=getattr(state, "object_height_cm", 2.5)
+                found_obs["contour"], state.last_rvec, state.last_tvec, state.estimator.cam_matrix
             )
             w_val = to_scalar(w_cm)
             h_val = to_scalar(h_cm)
@@ -213,6 +245,9 @@ async def handle_select(click: ClickTarget):
 @app.post("/api/unlock")
 async def unlock_target():
     state.locked_target = None
+    state.active_tool = "DETECT"
+    state.physics.reset()
     state.telemetry["locked"] = False
     state.telemetry["target"] = None
+    state.telemetry["tool"] = "DETECT"
     return {"status": "unlocked"}
