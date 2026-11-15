@@ -3,7 +3,7 @@ let currentCameraSide = "FRONTAL";
 let currentActiveTool = "DETECT";
 let isObjectLocked = false;
 
-// 🟢 Objeto global con el estado de calibración fijo
+// 🟢 Variables globales con la calibración persistente
 window.globalCalibration = {
     focal: 800,
     size: 12.0,
@@ -24,7 +24,10 @@ window.renderCalibrationUI = function() {
     if (sizeElem) sizeElem.textContent = `${Number(cal.size).toFixed(1)} cm`;
 
     const tiltElem = document.getElementById("savedTiltVal");
-    if (tiltElem) tiltElem.textContent = `${Number(cal.tilt).toFixed(1)}°`;
+    if (tiltElem) {
+        tiltElem.textContent = `${Number(cal.tilt).toFixed(1)}°`;
+        tiltElem.style.color = ""; // Restablecer color predeterminado
+    }
 
     const sideElem = document.getElementById("savedSideVal");
     if (sideElem) sideElem.textContent = cal.side;
@@ -145,32 +148,27 @@ window.setCameraSide2D = function(side) {
 
 window.changeSegMode = function() {
     const mode = document.getElementById("segModeSelect")?.value || "YOLO";
-    const focal = document.getElementById("focalInput")?.value || "800";
-    const size = document.getElementById("sizeInput")?.value || "12";
-
-    fetch("/api/config", {
+    fetch("/api/mode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            focal: String(focal),
-            size: String(size),
-            mode: mode,
-            projection: typeof currentProjectionMode !== 'undefined' ? currentProjectionMode : "2D"
-        })
+        body: JSON.stringify({ mode: mode })
     })
-    .then(res => res.json())
-    .then(() => {
+    .then(res => {
+        if (!res.ok) throw new Error("Error al cambiar modo");
+        return res.json();
+    })
+    .then(data => {
+        console.log("[SegMode] Modo cambiado con éxito a:", data.mode);
+        // 🟢 Limpiar solo la selección visual sin alterar window.globalCalibration
         window.resetSelectionUI();
-        // 🟢 Llamada bajo demanda al cambiar de modelo
-        window.updateTelemetry();
     })
-    .catch(err => console.error("[JS Error - Mode]", err));
+    .catch(err => console.error("[JS Error - changeSegMode]", err));
 };
 
 // Actualizar parámetros de calibración y guardarlos como valores predefinidos
 window.applyCalibrationAndReset = function() {
-    const focal = document.getElementById("focalInput")?.value || "800";
-    const size = document.getElementById("sizeInput")?.value || "12";
+    const focal = Number(document.getElementById("focalInput")?.value || 800);
+    const size = Number(document.getElementById("sizeInput")?.value || 12);
     const mode = document.getElementById("segModeSelect")?.value || "YOLO";
 
     fetch("/api/config", {
@@ -179,19 +177,19 @@ window.applyCalibrationAndReset = function() {
         body: JSON.stringify({
             focal: String(focal),
             size: String(size),
-            mode: mode,
-            projection: typeof currentProjectionMode !== 'undefined' ? currentProjectionMode : "2D"
+            mode: mode
         })
     })
     .then(res => res.json())
     .then(() => {
-        window.resetSelectionUI();
-        // 🟢 Llamada bajo demanda al calibrar
-        window.updateTelemetry();
+        // 🟢 Ejecuta updateTelemetry() y recibe isArucoDetected (true/false)
+        return window.updateTelemetry();
     })
-    .catch(err => console.error("[JS Error - Config]", err));
+    .then(isArucoDetected => {
+        window.resetSelectionUI();
+    })
+    .catch(err => console.error("[JS Error - Apply Calibration]", err));
 };
-
 window.updatePhysicsParams = function() {
     const g = document.getElementById("gravityInput")?.value || "980";
     const rest = document.getElementById("restitutionInput")?.value || "0.75";
@@ -217,12 +215,7 @@ window.unlockObject = function() {
 };
 
 window.resetSelectionUI = function() {
-    fetch("/api/unlock", { method: "POST" })
-        .then(() => {
-            // 🟢 Refrescar telemetría tras notificar el desbloqueo al servidor
-            window.updateTelemetry();
-        })
-        .catch(() => {});
+    fetch("/api/unlock", { method: "POST" }).catch(() => {});
 
     isObjectLocked = false;
     window.switchTool("DETECT");
@@ -239,6 +232,7 @@ window.resetSelectionUI = function() {
         status.style.color = "#3fb950";
     }
 
+    // Limpia únicamente los campos del objeto seleccionado
     document.getElementById("targetNameVal").textContent = "Ninguno";
     document.getElementById("targetWidthVal").textContent = "-- cm";
     document.getElementById("targetHeightVal").textContent = "-- cm";
@@ -342,34 +336,50 @@ window.onVideoClick = function(evt) {
     }
 };
 
-// Función para consultar /api/telemetry solo cuando ocurre un evento
+// 🟢 Consulta /api/telemetry, guarda en globalCalibration y refresca la UI
 window.updateTelemetry = function() {
     return fetch("/api/telemetry")
         .then(res => res.json())
         .then(t => {
-            if (t.focal_length_px) {
-                const elem = document.getElementById("savedFocalVal");
-                if (elem) elem.textContent = `${t.focal_length_px} px`;
+            // 🟢 Leer la propiedad enviada desde FastAPI
+            const isArucoDetected = Boolean(t.aruco_detected);
+
+            if (isArucoDetected) {
+                // 🟢 Si el ArUco es visible, actualizamos la calibración global
+                if (t.focal_length_px) window.globalCalibration.focal = t.focal_length_px;
+                if (t.marker_size_cm) window.globalCalibration.size = t.marker_size_cm;
+                window.globalCalibration.tilt = t.tilt_angle_deg ?? 0.0;
+                window.globalCalibration.side = t.camera_side_2d || "FRONTAL";
+                
+                if (t.cam_pos_3d) {
+                    window.globalCalibration.cam3D = {
+                        x: t.cam_pos_3d.x_cm ?? 0,
+                        y: t.cam_pos_3d.y_cm ?? 0,
+                        z: t.cam_pos_3d.z_cm ?? 0
+                    };
+                }
+                window.globalCalibration.isCalibrated = true;
+
+                // Actualizar interfaz normal
+                window.renderCalibrationUI();
+            } else {
+                // 🔴 Si NO hay marcador ArUco frente a la cámara
+                window.globalCalibration.isCalibrated = false;
+
+                const savedTiltElem = document.getElementById("savedTiltVal");
+                if (savedTiltElem) {
+                    savedTiltElem.textContent = "⚠️ NO CALIBRADO (Sin ArUco)";
+                    savedTiltElem.style.color = "#f85149"; // Rojo
+                }
             }
-            if (t.marker_size_cm) {
-                const elem = document.getElementById("savedSizeVal");
-                if (elem) elem.textContent = `${Number(t.marker_size_cm).toFixed(1)} cm`;
-            }
-            if (t.tilt_angle_deg !== undefined && t.tilt_angle_deg !== null) {
-                const savedTilt = document.getElementById("savedTiltVal");
-                if (savedTilt) savedTilt.textContent = `${Number(t.tilt_angle_deg).toFixed(1)}°`;
-            }
-            if (t.camera_side_2d) {
-                const savedSide = document.getElementById("savedSideVal");
-                if (savedSide) savedSide.textContent = t.camera_side_2d;
-            }
-            if (t.cam_pos_3d) {
-                const savedCam3D = document.getElementById("savedCam3DVal");
-                if (savedCam3D) savedCam3D.textContent = `X:${t.cam_pos_3d.x_cm}, Y:${t.cam_pos_3d.y_cm}, Z:${t.cam_pos_3d.z_cm} cm`;
-            }
-            return t;
+
+            // Retornar el booleano para encadenar promesas
+            return isArucoDetected;
         })
-        .catch(err => console.error("[JS Error - Telemetry]", err));
+        .catch(err => {
+            console.error("[JS Error - Telemetry]", err);
+            return false;
+        });
 };
 
 document.addEventListener("DOMContentLoaded", () => {
