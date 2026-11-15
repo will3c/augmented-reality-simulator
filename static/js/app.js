@@ -60,7 +60,7 @@ window.switchTab = function(targetTabId) {
             btn.classList.add("active");
         } else {
             btn.classList.remove("active");
-        }
+    }
     });
 };
 
@@ -120,7 +120,7 @@ window.changeSegMode = function(newMode) {
     .then(() => window.resetSelectionUI());
 };
 
-window.applyCalibration = function() {
+window.applyCalibrationAndReset = function() {
     const focal = document.getElementById("focalInput")?.value || "800";
     const size = document.getElementById("sizeInput")?.value || "12";
     const mode = document.getElementById("segModeSelect")?.value || "YOLO";
