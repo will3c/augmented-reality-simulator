@@ -4,14 +4,8 @@ import numpy as np
 from src.state import state
 from src.renderer import FrameRenderer
 from src.geometry import MetricGeometry
+from src.helpers import get_fixed_tilt_angle, get_calibration_parameters, to_scalar
 
-def to_scalar(val, default=0.0):
-    if val is None:
-        return default
-    if isinstance(val, (int, float, np.floating, np.integer)):
-        return float(val)
-    arr = np.asarray(val).flatten()
-    return float(arr[0]) if len(arr) > 0 else default
 
 def generate_frames():
     while True:
@@ -34,78 +28,82 @@ def generate_frames():
         try:
             is_locked = state.locked_target is not None
 
-            if is_locked:
-                success = True if state.last_rvec is not None else False
-                depth_z = state.last_valid_depth_z
-                obstacles_to_draw = []
-                auto_side = MetricGeometry.detect_camera_side_auto(state.last_rvec)
-            else:
+            # 🟢 1. Estimación ArUco en vivo (si corresponde)
+            should_estimate = (not getattr(state, "is_calibrated", False)) or (state.active_tool in ["DETECT", "INSPECT"])
+
+            corners = None
+            if should_estimate:
                 success, rvec, tvec, depth_z, corners, ids, cam_mat = state.estimator.estimate_pose(frame)
-                state.aruco_detected = False
                 if success and depth_z is not None and corners is not None and len(corners) > 0:
-                    state.last_valid_depth_z = to_scalar(depth_z)
                     state.last_rvec = rvec
                     state.last_tvec = tvec
-                    
-                    c_arr = np.asarray(corners).reshape((-1, 2))
-                    state.last_aruco_center = (int(np.mean(c_arr[:, 0])), int(np.mean(c_arr[:, 1])))
-                    if ids is not None and len(ids) > 0:
-                        state.aruco_detected = True
-                        cv2.aruco.drawDetectedMarkers(frame, corners, ids)
-                        state.tilt_angle_deg = state.estimator.compute_tilt_angle(rvec)
-                        state.cam_pos_3d = state.estimator.compute_cam_pos_3d(tvec)
-                        state.camera_side_2d = MetricGeometry.detect_camera_side_auto(rvec)                        
-                    cv2.drawFrameAxes(frame, cam_mat, state.estimator.dist_coeffs, rvec, tvec, float(state.estimator.marker_size) * 0.75)
-                    auto_side = MetricGeometry.detect_camera_side_auto(rvec)
+                    state.last_valid_depth_z = to_scalar(depth_z)
+                    state.aruco_detected = (ids is not None and len(ids) > 0)
                 else:
-                    auto_side = "FRONTAL"
+                    state.aruco_detected = False
+            else:
+                state.aruco_detected = False
 
-                if state.detection_mode == "OTSU":
-                    state.current_obstacles, _ = state.otsu_detector.detect_obstacles(frame, corners if success else None)
-                else:
-                    state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners if success else None)
-                obstacles_to_draw = state.current_obstacles
+            # 🟢 2. RESOLVER POSE ACTIVA (Garantiza que la calibración NO se pierde al bloquear)
+            focal_px, depth_z_use, rvec_use, tvec_use = get_calibration_parameters(state)
 
-            # Guardar orientación detectada automáticamente
-            state.telemetry["camera_side_2d"] = auto_side
+            state.tilt_angle_deg = get_fixed_tilt_angle(state)
+            if rvec_use is not None:
+                state.camera_side_2d = MetricGeometry.detect_camera_side_auto(rvec_use)
+            else:
+                state.camera_side_2d = "FRONTAL"
 
-            # Actualización del motor físico pasando la orientación automática
+            # 🟢 3. Segmentación según el modo (YOLO / OTSU)
+            corners_mask = corners if state.aruco_detected else None
+            if state.detection_mode == "OTSU":
+                state.current_obstacles, _ = state.otsu_detector.detect_obstacles(frame, corners_mask)
+            else:
+                state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
+
+            # 🟢 4. Actualización del motor físico
             if state.active_tool == "PHYSICS":
-                state.physics.update(dt, camera_side=auto_side, locked_target=state.locked_target, frame_shape=(h, w))
+                state.physics.update(
+                    dt,
+                    camera_side=state.camera_side_2d,
+                    locked_target=state.locked_target,
+                    frame_shape=state.last_frame_shape,
+                )
 
-            # Renderizado
+            # 🟢 5. Renderizado continuo sobre la pose resuelta
             FrameRenderer.draw_obstacles(
-                frame, 
-                obstacles_to_draw, 
+                frame,
+                state.current_obstacles,
                 locked_target=state.locked_target,
-                depth_z=state.last_valid_depth_z, 
-                focal_length=state.estimator.focal_length, 
-                aruco_center=state.last_aruco_center
+                depth_z=depth_z_use,
+                focal_length=focal_px,
+                aruco_center=state.last_aruco_center if state.aruco_detected else None
             )
 
             if state.active_tool == "PHYSICS":
                 FrameRenderer.draw_physics_ball(frame, state.physics)
 
+            pose_ok = state.aruco_detected or getattr(state, "is_calibrated", False)
             FrameRenderer.draw_status_header(
-                frame, 
-                success, 
-                depth_z=state.last_valid_depth_z if is_locked else depth_z, 
-                last_valid_z=state.last_valid_depth_z, 
+                frame,
+                pose_ok,
+                depth_z=depth_z_use,
+                last_valid_z=depth_z_use,
                 seg_mode=state.detection_mode,
                 is_locked=is_locked,
                 active_tool=state.active_tool,
-                camera_side=auto_side
+                camera_side=state.camera_side_2d
             )
 
             # Telemetría
             state.telemetry["mode"] = state.detection_mode
             state.telemetry["tool"] = state.active_tool
-            state.telemetry["physics_active"] = state.physics.active
-            state.telemetry["plane_z_cm"] = round(to_scalar(state.last_valid_depth_z) * 100.0, 1) if state.last_valid_depth_z is not None else None
+            state.telemetry["physics_active"] = getattr(state.physics, "active", False)
+            state.telemetry["plane_z_cm"] = round(to_scalar(depth_z_use), 1) if depth_z_use is not None else None
+            state.telemetry["camera_side_2d"] = state.camera_side_2d
             state.telemetry["locked"] = is_locked
 
-        except Exception as err:
-            print(f"[Streaming Error] {err}")
+        except Exception as e:
+            print(f"[Streaming Error] {e}")
 
         _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         yield (b'--frame\r\n'

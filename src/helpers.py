@@ -1,27 +1,90 @@
 import numpy as np
 from src.geometry import MetricGeometry
 
+def to_scalar(val):
+    """
+    Convierte de forma segura cualquier objeto (escalares o arreglos NumPy 1D/2D) 
+    a un float nativo de Python.
+    """
+    if val is None:
+        return None
+    
+    # Si ya es un tipo numérico nativo de Python o NumPy
+    if isinstance(val, (int, float, np.number)):
+        return float(val)
+
+    # En vectores de pose, Z es la tercera componente; un arreglo de un valor
+    # sigue representando un escalar.
+    if isinstance(val, (np.ndarray, list, tuple)):
+        flat = np.asarray(val).flatten()
+        if flat.size == 0:
+            return None
+        if flat.size == 1:
+            return float(flat[0])
+        if flat.size >= 3:
+            return float(flat[2])
+        return None
+
+    try:
+        return float(val)
+    except Exception:
+        return None
+
+def extract_z(val):
+    """
+    Extrae de forma segura un valor flotante escalar de Z o cualquier número/arreglo.
+    """
+    if val is None:
+        return None
+    
+    # Si ya es un número flotante o entero
+    if isinstance(val, (int, float, np.number)):
+        return float(val)
+
+    # Si es lista o tupla
+    if isinstance(val, (list, tuple)):
+        return float(val[-1]) if len(val) > 0 else None
+
+    # Si es un arreglo de NumPy (1D, 2D, tvec [x, y, z])
+    if isinstance(val, np.ndarray):
+        flat = val.flatten()
+        if flat.size == 0:
+            return None
+        return float(flat[-1])
+
+    try:
+        return float(val)
+    except Exception:
+        return None
+    
 def get_calibration_parameters(state):
     focal = getattr(state, "focal_length_px", 800.0)
 
-    # 1. Si el ArUco está detectado en tiempo real
-    if getattr(state, "aruco_detected", False) and state.last_tvec is not None:
-        rvec = state.last_rvec
-        tvec = state.last_tvec
-        # 🟢 to_scalar extrae limpiamente la componente Z de tvec
-        depth_z = to_scalar(tvec)
-        return focal, depth_z, rvec, tvec
-
-    # 2. Si se está usando la calibración guardada
-    elif getattr(state, "is_calibrated", False) and getattr(state, "saved_rvec", None) is not None:
+    # 🟢 1. Si está calibrado, retornar SIEMPRE los vectores guardados y la Z en cm
+    if getattr(state, "is_calibrated", False) and getattr(state, "saved_rvec", None) is not None:
         rvec = state.saved_rvec
         tvec = state.saved_tvec
-        depth_z = to_scalar(state.saved_plane_z) if getattr(state, "saved_plane_z", None) is not None else to_scalar(tvec)
+        
+        raw_z = getattr(state, "saved_plane_z", None)
+        if raw_z is None and tvec is not None:
+            raw_z = extract_z(tvec)
+            
+        # Convertir a cm si viene en metros (< 10)
+        depth_z = (raw_z * 100.0 if raw_z < 10.0 else raw_z) if raw_z is not None else 90.0
         return focal, depth_z, rvec, tvec
 
-    # 3. Fallback
+    # 🟢 2. Si NO está calibrado pero detecta ArUco en vivo
+    elif getattr(state, "aruco_detected", False) and getattr(state, "last_rvec", None) is not None:
+        rvec = state.last_rvec
+        tvec = state.last_tvec
+        raw_z = extract_z(state.last_valid_depth_z or tvec)
+        depth_z = (raw_z * 100.0 if raw_z < 10.0 else raw_z) if raw_z is not None else 90.0
+        return focal, depth_z, rvec, tvec
+
+    # 🟢 3. Fallback
     else:
-        depth_z = to_scalar(getattr(state, "last_valid_depth_z", 100.0)) or 100.0
+        raw_z = extract_z(getattr(state, "last_valid_depth_z", None))
+        depth_z = (raw_z * 100.0 if raw_z < 10.0 else raw_z) if raw_z is not None else 90.0
         return focal, depth_z, None, None
 
 def get_fixed_tilt_angle(state) -> float:

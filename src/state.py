@@ -30,47 +30,69 @@ class ClickTarget(BaseModel):
 # --- Estado Global de la Aplicación ---
 class AppState:
     def __init__(self):
+        # ==========================================
+        # 1. DISPOSITIVO Y CAPTURA DE VIDEO
+        # ==========================================
         self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         if not self.cap.isOpened():
             self.cap = cv2.VideoCapture(0)
+            
+        self.last_frame_shape = (480, 640)
+        self.last_time = time.time()
 
+        # ==========================================
+        # 2. MOTORES Y DETECTORES (Instancias)
+        # ==========================================
         self.estimator = PoseEstimator()
         self.otsu_detector = ObstacleDetector()
         self.ml_detector = MLDetector()
         self.physics = PhysicsEngine()
+
+        # ==========================================
+        # 3. CONFIGURACIÓN Y CALIBRACIÓN PERSISTENTE (Fijos)
+        # ==========================================
+        self.focal_length_px: float = 800.0
+        self.marker_size_cm: float = 12.0
+        self.is_calibrated: bool = False
         
-        self.detection_mode = "YOLO"
-        self.active_tool = "DETECT"
-        self.projection_method = "3D"  # "3D" (Mesa / Rodrigues) o "2D" (Lateral / Pantalla)
-
-        # 🟢 Parámetros de Calibración y Detección ArUco
-        self.focal_length_px = 800.0
-        self.marker_size_cm = 12.0
-        self.tilt_angle_deg = 0.0
-        self.camera_side_2d = "FRONTAL"
-        self.cam_pos_3d = {"x_cm": 0.0, "y_cm": 0.0, "z_cm": 0.0}
-        self.aruco_detected = False
-
-       # 🟢 Vectores de calibración congelados/persistentes
+        # Vectores y plano congelados en la última calibración exitosa
         self.saved_rvec = None
         self.saved_tvec = None
-        self.saved_plane_z = None
-        self.is_calibrated = False
-        
-        self.last_valid_depth_z = None
-        self.last_aruco_center = None
+        self.saved_plane_z: float = None
+
+        # ==========================================
+        # 4. ESTADO ARUCO EN TIEMPO REAL (Dinámicos por frame)
+        # ==========================================
+        self.aruco_detected: bool = False
         self.last_rvec = None
         self.last_tvec = None
-        self.last_frame_shape = (480, 640)
-        self.last_time = time.time()
+        self.last_valid_depth_z: float = None
+        self.last_aruco_center = None
 
-        self.current_obstacles = []
-        self.locked_target = None
-        
+        # Métricas derivadas de la pose actual en vivo
+        self.tilt_angle_deg: float = 0.0
+        self.camera_side_2d: str = "FRONTAL"
+        self.cam_pos_3d: dict = {"x_cm": 0.0, "y_cm": 0.0, "z_cm": 0.0}
+
+        # ==========================================
+        # 5. CONTROL DE MODOS E INTERFAZ (UI)
+        # ==========================================
+        self.detection_mode: str = "YOLO"       # "YOLO" | "OTSU"
+        self.active_tool: str = "DETECT"         # "DETECT" | "SPAWN" | etc.
+        self.projection_method: str = "3D"       # "3D" (Mesa / Rodrigues) | "2D" (Lateral)
+
+        # ==========================================
+        # 6. SEGMENTACIÓN Y OBJETIVOS BLOQUEADOS
+        # ==========================================
+        self.current_obstacles: list = []
+        self.locked_target: dict = None
         self.saved_spawn_point = None
         self.last_spawn_coords = None
-        
-        self.telemetry = {
+
+        # ==========================================
+        # 7. DICCIONARIO DE TELEMETRÍA (Para la API / JS)
+        # ==========================================
+        self.telemetry: dict = {
             "mode": self.detection_mode,
             "tool": self.active_tool,
             "method": self.projection_method,
