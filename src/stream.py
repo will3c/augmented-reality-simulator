@@ -41,7 +41,7 @@ def generate_frames():
                 auto_side = MetricGeometry.detect_camera_side_auto(state.last_rvec)
             else:
                 success, rvec, tvec, depth_z, corners, ids, cam_mat = state.estimator.estimate_pose(frame)
-                
+                state.aruco_detected = False
                 if success and depth_z is not None and corners is not None and len(corners) > 0:
                     state.last_valid_depth_z = to_scalar(depth_z)
                     state.last_rvec = rvec
@@ -49,10 +49,13 @@ def generate_frames():
                     
                     c_arr = np.asarray(corners).reshape((-1, 2))
                     state.last_aruco_center = (int(np.mean(c_arr[:, 0])), int(np.mean(c_arr[:, 1])))
-                    
-                    cv2.aruco.drawDetectedMarkers(frame, corners, ids)
+                    if ids is not None and len(ids) > 0:
+                        state.aruco_detected = True
+                        cv2.aruco.drawDetectedMarkers(frame, corners, ids)
+                        state.tilt_angle_deg = state.estimator.compute_tilt_angle(rvec)
+                        state.cam_pos_3d = state.estimator.compute_cam_pos_3d(tvec)
+                        state.camera_side_2d = MetricGeometry.detect_camera_side_auto(rvec)                        
                     cv2.drawFrameAxes(frame, cam_mat, state.estimator.dist_coeffs, rvec, tvec, float(state.estimator.marker_size) * 0.75)
-                    
                     auto_side = MetricGeometry.detect_camera_side_auto(rvec)
                 else:
                     auto_side = "FRONTAL"

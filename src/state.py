@@ -43,6 +43,20 @@ class AppState:
         self.active_tool = "DETECT"
         self.projection_method = "3D"  # "3D" (Mesa / Rodrigues) o "2D" (Lateral / Pantalla)
 
+        # 🟢 Parámetros de Calibración y Detección ArUco
+        self.focal_length_px = 800.0
+        self.marker_size_cm = 12.0
+        self.tilt_angle_deg = 0.0
+        self.camera_side_2d = "FRONTAL"
+        self.cam_pos_3d = {"x_cm": 0.0, "y_cm": 0.0, "z_cm": 0.0}
+        self.aruco_detected = False
+
+       # 🟢 Vectores de calibración congelados/persistentes
+        self.saved_rvec = None
+        self.saved_tvec = None
+        self.saved_plane_z = None
+        self.is_calibrated = False
+        
         self.last_valid_depth_z = None
         self.last_aruco_center = None
         self.last_rvec = None
