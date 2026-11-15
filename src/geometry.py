@@ -3,18 +3,40 @@ import numpy as np
 
 class MetricGeometry:
     @staticmethod
+    def detect_camera_side_auto(rvec):
+        """
+        Determina automáticamente la orientación de la cámara (TOP, FRONTAL, RIGHT, LEFT)
+        a partir del vector normal de la matriz de rotación del ArUco.
+        """
+        if rvec is None:
+            return "FRONTAL"
+        try:
+            R, _ = cv2.Rodrigues(rvec)
+            nx = float(R[0, 2])
+            ny = float(R[1, 2])
+            nz = float(R[2, 2])
+
+            # Si la componente Z domina (|nz| >= 0.80), la cámara apunta verticalmente desde arriba
+            if abs(nz) >= 0.80:
+                return "TOP"
+
+            # Si no es cénital, comparamos la inclinación vertical vs horizontal
+            if abs(ny) >= abs(nx):
+                return "FRONTAL"
+            else:
+                return "RIGHT" if nx > 0 else "LEFT"
+        except Exception:
+            return "FRONTAL"
+
+    @staticmethod
     def compute_tilt_angle(rvec):
-        """Calcula el ángulo de inclinación θ (en grados) entre el eje óptico de la cámara y la mesa."""
         if rvec is None:
             return 0.0
         try:
             R, _ = cv2.Rodrigues(rvec)
-            # Elemento R[2, 2] correspondiente al coseno del ángulo con la normal
             cos_theta = abs(float(R[2, 2]))
             cos_theta = min(1.0, max(0.0, cos_theta))
-            theta_rad = np.arccos(cos_theta)
-            theta_deg = np.degrees(theta_rad)
-            return round(float(theta_deg), 1)
+            return round(float(np.degrees(np.arccos(cos_theta))), 1)
         except Exception:
             return 0.0
 
@@ -27,10 +49,8 @@ class MetricGeometry:
             r1 = R[:, 0].reshape((3, 1))
             r2 = R[:, 1].reshape((3, 1))
             t = tvec.reshape((3, 1))
-
             M = np.hstack((r1, r2, t))
-            H = np.dot(cam_matrix, M)
-            return H
+            return np.dot(cam_matrix, M)
         except Exception:
             return None
 
@@ -41,14 +61,12 @@ class MetricGeometry:
         try:
             H_inv = np.linalg.inv(H)
             pts = np.asarray(contour, dtype=np.float32).reshape((-1, 1, 2))
-            pts_transformed = cv2.perspectiveTransform(pts, H_inv)
-            return pts_transformed
+            return cv2.perspectiveTransform(pts, H_inv)
         except Exception:
             return None
 
     @staticmethod
-    def measure_object_on_plane(contour, rvec, tvec, cam_matrix, object_height_cm=0.0):
-        """Calcula ancho y largo métrico en cm compensando el paralaje por la altura del objeto (h)."""
+    def measure_object_on_plane(contour, rvec, tvec, cam_matrix):
         if contour is None or len(contour) < 3 or rvec is None or tvec is None:
             return 0.0, 0.0
 
@@ -64,19 +82,8 @@ class MetricGeometry:
             pts_2d = pts_plane.reshape((-1, 2))
             rect = cv2.minAreaRect(pts_2d)
             (cx, cy), (w_m, h_m), angle = rect
-            
             w_cm = max(w_m, h_m) * 100.0
             h_cm = min(w_m, h_m) * 100.0
-
-            # Compensación por paralaje de altura: Δ = h * tan(θ)
-            if object_height_cm > 0.0:
-                theta_deg = MetricGeometry.compute_tilt_angle(rvec)
-                theta_rad = np.radians(theta_deg)
-                parallax_shift_cm = float(object_height_cm) * np.tan(theta_rad)
-                
-                # Descontar la proyección fantasma debida al grosor h
-                w_cm = max(0.1, w_cm - parallax_shift_cm)
-                h_cm = max(0.1, h_cm - (parallax_shift_cm * 0.4))
 
             if np.isnan(w_cm) or np.isinf(w_cm) or w_cm > 500.0:
                 w_cm = 0.0
