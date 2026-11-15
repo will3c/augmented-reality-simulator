@@ -45,15 +45,26 @@ def index(request: Request):
 def video_feed():
     return StreamingResponse(generate_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
-@app.get("/api/telemetry")
+@app.get("/api/telemetry", response_class=JSONResponse)
 async def get_telemetry():
-    if state.last_rvec is not None and state.last_tvec is not None:
+    # 🟢 1. Validar que el ArUco esté VISIBLE en el cuadro actual
+    if getattr(state, "aruco_detected", False) and state.last_rvec is not None and state.last_tvec is not None:
         state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.last_rvec, state.last_tvec)
-        state.telemetry["tilt_angle_deg"] = MetricGeometry.compute_tilt_angle(state.last_rvec)
+        state.telemetry["tilt_angle_deg"] = to_scalar(MetricGeometry.compute_tilt_angle(state.last_rvec))
+        state.telemetry["camera_side_2d"] = MetricGeometry.detect_camera_side_auto(state.last_rvec)
     else:
         state.telemetry["cam_pos_3d"] = None
         state.telemetry["tilt_angle_deg"] = 0.0
-    return JSONResponse(state.telemetry)
+
+    # 🟢 2. Construir la respuesta completa para el cliente JS
+    response_payload = {
+        **state.telemetry,
+        "focal_length_px": getattr(state, "focal_length_px", 800.0),
+        "marker_size_cm": getattr(state, "marker_size_cm", 12.0),
+        "camera_side_2d": state.telemetry.get("camera_side_2d", "FRONTAL"),
+        "aruco_detected": getattr(state, "aruco_detected", False)  # 🟢 Booleano real
+    }
+    return JSONResponse(content=response_payload)
 
 @app.post("/api/tool")
 async def update_tool(t: ToolUpdate):
@@ -96,23 +107,45 @@ async def update_projection(p: ProjectionUpdate):
     state.telemetry["camera_side_2d"] = p.camera_side
     return {"status": "success", "mode": p.projection_mode, "side": p.camera_side}
 
-@app.post("/api/mode")
-async def update_mode(m: ModeUpdate):
-    new_mode = m.mode.strip().upper()
+@app.post("/api/mode", response_class=JSONResponse)
+async def update_mode(mode_data: ModeUpdate):
+    new_mode = str(mode_data.mode).strip().upper()
+    
     if new_mode in ["YOLO", "OTSU"]:
+        # 🟢 SOLO cambia el modo de segmentación y resetea la selección/física
         state.detection_mode = new_mode
         state.locked_target = None
         state.active_tool = "DETECT"
         state.physics.reset()
+        
+        # Sincronizar telemetría sin tocar la calibración (focal / size)
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
         state.telemetry["tool"] = "DETECT"
         state.telemetry["mode"] = state.detection_mode
-    return {"status": "success", "mode": state.detection_mode}
+        
+        return JSONResponse(content={"status": "success", "mode": state.detection_mode})
+    
+    return JSONResponse(
+        status_code=400, 
+        content={"status": "error", "message": "Modo de segmentación no válido"}
+    )
 
 @app.post("/api/config")
 async def update_config(config: ConfigUpdateModel):
-    state.estimator.update_calibration(config.focal, config.size)
+    # 🟢 1. Convertir y guardar los valores de calibración en state y estimator
+    try:
+        focal_val = float(config.focal)
+        size_val = float(config.size)
+    except ValueError:
+        focal_val = 800.0
+        size_val = 12.0
+
+    state.focal_length_px = focal_val
+    state.marker_size_cm = size_val
+    state.estimator.update_calibration(focal_val, size_val)
+
+    # 🟢 2. Tu lógica existente para cambiar de modo y reiniciar selección / física
     new_mode = str(config.mode).strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
@@ -121,7 +154,12 @@ async def update_config(config: ConfigUpdateModel):
         state.physics.reset()
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
+
+    # 🟢 3. Sincronizar el diccionario interno de telemetría
     state.telemetry["mode"] = state.detection_mode
+    state.telemetry["focal_length_px"] = focal_val
+    state.telemetry["marker_size_cm"] = size_val
+
     return {"status": "success", "mode": state.detection_mode}
 
 @app.post("/api/select")
