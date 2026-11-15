@@ -135,26 +135,26 @@ class FrameRenderer:
             cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)
             cv2.circle(frame, (px - r // 3, py - r // 3), max(2, r // 4), (255, 255, 255), -1, cv2.LINE_AA)
 
-@staticmethod
-def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False, active_tool="DETECT", camera_side="FRONTAL"):
-    h, w = frame.shape[:2]
-    cv2.rectangle(frame, (0, 0), (w, 28), (15, 20, 28), -1)
+    @staticmethod
+    def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False, active_tool="DETECT", camera_side="FRONTAL"):
+        h, w = frame.shape[:2]
+        cv2.rectangle(frame, (0, 0), (w, 28), (15, 20, 28), -1)
 
-    if is_locked:
-        aruco_txt = "ArUco: FROZEN"
-        aruco_color = (0, 200, 255)
-    else:
-        aruco_txt = f"ArUco: {'LOCKED' if success else 'SEARCHING'}"
-        aruco_color = (0, 255, 0) if success else (0, 0, 255)
+        if is_locked:
+            aruco_txt = "ArUco: FROZEN"
+            aruco_color = (0, 200, 255)
+        else:
+            aruco_txt = f"ArUco: {'LOCKED' if success else 'SEARCHING'}"
+            aruco_color = (0, 255, 0) if success else (0, 0, 255)
 
-    cv2.putText(frame, aruco_txt, (10, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, aruco_color, 1)
+        cv2.putText(frame, aruco_txt, (10, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, aruco_color, 1)
 
-    z_val = depth_z if depth_z is not None else last_valid_z
-    z_display = f"{float(np.squeeze(z_val)) * 100.0:.1f} cm" if z_val is not None else "--"
-    cv2.putText(frame, f"Plane Z: {z_display}", (150, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        z_val = depth_z if depth_z is not None else last_valid_z
+        z_display = f"{float(np.squeeze(z_val)) * 100.0:.1f} cm" if z_val is not None else "--"
+        cv2.putText(frame, f"Plane Z: {z_display}", (150, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
 
-    cv2.putText(frame, f"Orient: {camera_side}", (300, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
+        cv2.putText(frame, f"Orient: {camera_side}", (300, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
 
-    tool_txt = "Tool: PHYSICS" if active_tool == "PHYSICS" else f"Seg: {str(seg_mode)}"
-    tool_color = (0, 140, 255) if active_tool == "PHYSICS" else (0, 200, 255)
-    cv2.putText(frame, tool_txt, (450, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, tool_color, 1)
+        tool_txt = "Tool: PHYSICS" if active_tool == "PHYSICS" else f"Seg: {str(seg_mode)}"
+        tool_color = (0, 140, 255) if active_tool == "PHYSICS" else (0, 200, 255)
+        cv2.putText(frame, tool_txt, (450, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, tool_color, 1)
