@@ -3,15 +3,15 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SYS840 - Paso 1: Modo Detección e Inspección</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=4">
+    <title>SYS840 - AR Metric Engine</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=7">
 </head>
 <body>
     <div class="app-container">
         <!-- Panel Izquierdo: Visualización del Video -->
         <div class="viewport-section">
             <header class="main-header">
-                <h2>SYS840: AR Metric Engine — Paso 1: Detección</h2>
+                <h2>SYS840: AR Metric Engine</h2>
                 <span class="badge" id="systemStatus">Detección Activa</span>
             </header>
             
@@ -19,25 +19,25 @@
                 <img id="videoFeed" src="/video_feed" alt="Video Stream" onclick="onVideoClick(event)">
             </div>
 
+            <!-- Botones de Selección de Herramientas -->
             <div class="tool-selector-bar">
-                <button type="button" id="toolDetectBtn" class="tool-btn active">🎯 1. Modo Detección e Inspección</button>
-                <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled>⚽ 2. Simulación Física (Desactivado)</button>
+                <button type="button" id="toolDetectBtn" class="tool-btn active" onclick="switchTool('DETECT')">🎯 1. Modo Detección e Inspección</button>
+                <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled onclick="switchTool('PHYSICS')">⚽ 2. Simulación Física (Pelota)</button>
             </div>
         </div>
 
-        <!-- Panel Derecho: Configuración por Pestañas Integradas -->
+        <!-- Panel Derecho: Paneles de Control -->
         <aside class="control-panel">
+            <!-- PANEL 1: Configuración de Detección e Inspección -->
             <div class="card highlight-card">
-                <h3>🔍 Panel de Detección e Inspección</h3>
+                <h3>🔍 1. Panel de Detección e Inspección</h3>
                 
-                <!-- Barra de Pestañas -->
                 <div class="tab-header">
                     <button type="button" class="tab-btn active" id="tabBtnCalib" data-tab="tabCalibration" onclick="switchTab('tabCalibration')">📐 Calibración</button>
                     <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" onclick="switchTab('tabAlgorithms')">🤖 Algoritmos</button>
                     <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" onclick="switchTab('tabSelectedObject')">📌 Objeto Seleccionado</button>
                 </div>
 
-                <!-- Pestaña 1: Calibración -->
                 <div id="tabCalibration" class="tab-content">
                     <div class="form-group">
                         <label for="focalInput">Distancia Focal (px):</label>
@@ -50,7 +50,6 @@
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibration()">Actualizar Calibración</button>
                 </div>
 
-                <!-- Pestaña 2: Algoritmos -->
                 <div id="tabAlgorithms" class="tab-content hidden">
                     <div class="form-group">
                         <label for="segModeSelect">Modelo de Segmentación:</label>
@@ -59,12 +58,9 @@
                             <option value="OTSU">Otsu Thresholding (Procesamiento Clásico)</option>
                         </select>
                     </div>
-                    <p class="caption-text">
-                        <strong>Nota:</strong> Al cambiar el algoritmo se reiniciará la detección y se deseleccionará cualquier objeto.
-                    </p>
+                    <p class="caption-text">Al cambiar el algoritmo se reiniciará la detección y el objeto bloqueado.</p>
                 </div>
 
-                <!-- Pestaña 3: Objeto Seleccionado -->
                 <div id="tabSelectedObject" class="tab-content hidden">
                     <div class="telemetry-block">
                         <div class="telemetry-row highlight-row">
@@ -87,17 +83,83 @@
                             <span>Profundidad (Z ArUco):</span>
                             <strong id="targetDepthVal">-- cm</strong>
                         </div>
-                        <div class="telemetry-row">
-                            <span>Píxel de Clic (u, v):</span>
-                            <strong id="clickPixelVal">--</strong>
+                        <div class="telemetry-row highlight-row">
+                            <span>Ángulo Inclinación (θ):</span>
+                            <strong id="targetAngleVal">--°</strong>
                         </div>
                     </div>
                     <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Desbloquear Objeto</button>
                 </div>
             </div>
+
+            <!-- PANEL 2: Modo de Proyección -->
+            <div class="card highlight-card-purple">
+                <h3>📐 2. Modo de Proyección y Espacio (2D / 3D)</h3>
+                
+                <div class="mode-toggle-group">
+                    <button type="button" class="toggle-btn active" id="btnMode2D" onclick="setProjectionMode('2D')">🖼️ Modo 2D</button>
+                    <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Modo 3D (ArUco)</button>
+                </div>
+
+                <div id="panel2DControls" class="projection-subpanel">
+                    <div class="telemetry-block">
+                        <div class="telemetry-row highlight-row">
+                            <span>Orientación Cámara (Auto 2D):</span>
+                            <strong id="cameraSideAutoVal">FRONTAL</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="panel3DControls" class="projection-subpanel hidden">
+                    <div class="telemetry-block">
+                        <div class="telemetry-row">
+                            <span>Posición Cámara (X, Y, Z):</span>
+                            <strong id="camPos3DVal">-- cm</strong>
+                        </div>
+                        <div class="telemetry-row">
+                            <span>Profundidad Z Plano:</span>
+                            <strong id="planeZ3DVal">-- cm</strong>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="comparison-block">
+                    <h4>📊 Dimensiones Asignadas al Objeto</h4>
+                    <div class="telemetry-row">
+                        <span>Ancho (W):</span>
+                        <strong id="compWVal">--</strong>
+                    </div>
+                    <div class="telemetry-row">
+                        <span>Alto (H):</span>
+                        <strong id="compHVal">--</strong>
+                    </div>
+                    <div class="telemetry-row">
+                        <span>Largo / Profundidad (L/Z):</span>
+                        <strong id="compLVal">--</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- PANEL 3: Simulación Física de la Pelota (Fase 2) -->
+            <div id="physicsPanel" class="card highlight-card-orange hidden">
+                <h3>⚽ 3. Simulación Física de la Pelota</h3>
+                <p class="caption-text" style="margin-bottom: 10px;">
+                    Haz clic en cualquier zona del video para lanzar la pelota y hacerla rebotar contra el objeto bloqueado.
+                </p>
+                
+                <div class="form-group">
+                    <label for="gravityInput">Gravedad (g px/s²):</label>
+                    <input type="number" id="gravityInput" value="980" step="50" onchange="updatePhysicsParams()">
+                </div>
+                <div class="form-group">
+                    <label for="restitutionInput">Rebote / Elasticidad (0.0 a 1.0):</label>
+                    <input type="number" id="restitutionInput" value="0.75" step="0.05" min="0" max="1.0" onchange="updatePhysicsParams()">
+                </div>
+                <button type="button" class="btn-secondary" onclick="resetPhysicsBall()">↺ Reiniciar Pelota</button>
+            </div>
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=4"></script>
+    <script src="/static/js/app.js?v=7"></script>
 </body>
 </html>
