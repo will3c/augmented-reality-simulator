@@ -171,6 +171,7 @@ window.applyCalibrationAndReset = function() {
     const size = Number(document.getElementById("sizeInput")?.value || 12);
     const mode = document.getElementById("segModeSelect")?.value || "YOLO";
 
+    // 1. Guardar configuración básica (focal, tamaño marcador, modo segmentación)
     fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -182,14 +183,25 @@ window.applyCalibrationAndReset = function() {
     })
     .then(res => res.json())
     .then(() => {
-        // 🟢 Ejecuta updateTelemetry() y recibe isArucoDetected (true/false)
+        // 🟢 2. LLAMAR AHORA SÍ A /api/calibrate PARA CONGELAR EL ESTADO (is_calibrated = True)
+        return fetch("/api/calibrate", { method: "POST" });
+    })
+    .then(res => res.json())
+    .then(calibData => {
+        if (calibData.status === "success" || calibData.is_calibrated) {
+            console.log("%c✓ Calibración ejecutada y congelada con éxito:", "color: green; font-weight: bold;", calibData);
+        } else {
+            console.warn("⚠️ Advertencia al calibrar:", calibData.message || "Aruco no detectado en el instante de hacer clic");
+        }
+        // 3. Actualizar la telemetría una vez para reflejar los valores congelados en pantalla
         return window.updateTelemetry();
     })
-    .then(isArucoDetected => {
+    .then(() => {
         window.resetSelectionUI();
     })
     .catch(err => console.error("[JS Error - Apply Calibration]", err));
 };
+
 window.updatePhysicsParams = function() {
     const g = document.getElementById("gravityInput")?.value || "980";
     const rest = document.getElementById("restitutionInput")?.value || "0.75";
@@ -343,13 +355,14 @@ window.updateTelemetry = function() {
         .then(t => {
             // 🟢 Leer la propiedad enviada desde FastAPI
             const isArucoDetected = Boolean(t.aruco_detected);
+            window.globalCalibration.isCalibrated = t.is_calibrated ?? false;
 
             if (isArucoDetected) {
                 // 🟢 Si el ArUco es visible, actualizamos la calibración global
                 if (t.focal_length_px) window.globalCalibration.focal = t.focal_length_px;
                 if (t.marker_size_cm) window.globalCalibration.size = t.marker_size_cm;
                 window.globalCalibration.tilt = t.tilt_angle_deg ?? 0.0;
-                window.globalCalibration.side = t.camera_side_2d || "FRONTAL";
+                window.globalCalibration.side = t.camera_side || "FRONTAL";
                 
                 if (t.cam_pos_3d) {
                     window.globalCalibration.cam3D = {
@@ -364,8 +377,6 @@ window.updateTelemetry = function() {
                 window.renderCalibrationUI();
             } else {
                 // 🔴 Si NO hay marcador ArUco frente a la cámara
-                window.globalCalibration.isCalibrated = false;
-
                 const savedTiltElem = document.getElementById("savedTiltVal");
                 if (savedTiltElem) {
                     savedTiltElem.textContent = "⚠️ NO CALIBRADO (Sin ArUco)";
