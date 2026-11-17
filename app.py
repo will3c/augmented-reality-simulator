@@ -7,8 +7,9 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from src.state import state, ToolUpdate, ClickTarget
-from src.stream import generate_frames, to_scalar
+from src.stream import generate_frames
 from src.geometry import MetricGeometry
+from src.helpers import to_scalar
 
 app = FastAPI(title="SYS840 AR Simulator")
 app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -49,23 +50,116 @@ def video_feed():
 async def get_telemetry():
     # 🟢 1. Validar que el ArUco esté VISIBLE en el cuadro actual
     if getattr(state, "aruco_detected", False) and state.last_rvec is not None and state.last_tvec is not None:
-        state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.last_rvec, state.last_tvec)
         state.telemetry["tilt_angle_deg"] = to_scalar(MetricGeometry.compute_tilt_angle(state.last_rvec))
-        state.telemetry["camera_side_2d"] = MetricGeometry.detect_camera_side_auto(state.last_rvec)
+        state.telemetry["camera_side"] = MetricGeometry.detect_camera_side_auto(state.last_rvec)
     else:
         state.telemetry["cam_pos_3d"] = None
         state.telemetry["tilt_angle_deg"] = 0.0
 
+    is_calibrated = getattr(state, "is_calibrated", False)
+    if is_calibrated:
+        # 🟢 1. Usar los valores congelados fijados en la calibración
+        plane_z = state.saved_plane_z
+        tilt_angle = state.saved_tilt
+        state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.saved_rvec, state.saved_tvec)                
+    else:
+        # 🟡 2. Si no está calibrado, mostrar las lecturas en vivo con ruido
+        raw_z = getattr(state, "last_valid_depth_z", None)
+        plane_z = float(raw_z) * 100.0 if raw_z and float(raw_z) < 10.0 else (raw_z or 0.0)
+        
+        try:            
+            state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.last_rvec, state.last_tvec)                
+            tilt_angle = MetricGeometry.compute_tilt_angle(state.last_rvec) if state.last_rvec is not None else 0.0
+        except Exception:
+            tilt_angle = 0.0
+
     # 🟢 2. Construir la respuesta completa para el cliente JS
-    response_payload = {
-        **state.telemetry,
+    return JSONResponse(content={
+        "is_calibrated": is_calibrated,
+        "plane_z_cm": round(plane_z, 2) if plane_z else None,
+        "tilt_angle_deg": round(tilt_angle, 1) if tilt_angle else None,        
         "focal_length_px": getattr(state, "focal_length_px", 800.0),
         "marker_size_cm": getattr(state, "marker_size_cm", 12.0),
-        "camera_side_2d": state.telemetry.get("camera_side_2d", "FRONTAL"),
-        "aruco_detected": getattr(state, "aruco_detected", False)  # 🟢 Booleano real
-    }
-    return JSONResponse(content=response_payload)
+        "camera_side": state.telemetry.get("camera_side", "FRONTAL"),
+        "aruco_detected": getattr(state, "aruco_detected", False)
+    })
 
+@app.post("/api/calibrate", response_class=JSONResponse)
+async def calibrate_camera():
+    """
+    Endpoint invocado al hacer clic en el botón de calibración desde la interfaz.
+    Congela los vectores de rotación/traslación del ArUco y establece la bandera
+    state.is_calibrated = True para permitir mediciones 2D/3D y física sin depender del marcador.
+    """
+    try:
+        print(f"\n--- [PETICIÓN /api/calibrate ENTRANTE] ---")
+        print(f"ID del objeto state: {id(state)}")
+        print(f"ArUco detectado?: {getattr(state, 'aruco_detected', False)}")
+        print(f"last_rvec existe?: {getattr(state, 'last_rvec', None) is not None}")
+
+        # 1. Verificar si el marcador ArUco está visible en vivo en este milisegundo
+        aruco_ok = getattr(state, "aruco_detected", False)
+        rvec_ok = getattr(state, "last_rvec", None) is not None
+        tvec_ok = getattr(state, "last_tvec", None) is not None
+
+        if aruco_ok and rvec_ok and tvec_ok:
+            # 🟢 2. Congelar copias independientes de los vectores de pose 3D
+            state.saved_rvec = state.last_rvec.copy() if hasattr(state.last_rvec, "copy") else state.last_rvec
+            state.saved_tvec = state.last_tvec.copy() if hasattr(state.last_tvec, "copy") else state.last_tvec
+
+            # 🟢 3. Guardar la profundidad Z fija (escalada a centímetros)
+            raw_z = None
+            if hasattr(state, "last_valid_depth_z") and state.last_valid_depth_z is not None:
+                raw_z = state.last_valid_depth_z
+            elif state.saved_tvec is not None:
+                raw_z = float(state.saved_tvec[2]) if len(state.saved_tvec) > 2 else float(state.saved_tvec[2][0])
+
+            # Convertir a cm si viene en metros (< 10)
+            if raw_z is not None:
+                raw_z = float(raw_z)
+                state.saved_plane_z = raw_z * 100.0 if raw_z < 10.0 else raw_z
+            else:
+                state.saved_plane_z = 86.6  # Valor fallback por defecto
+
+            # 🟢 4. Calcular e indicar el ángulo de inclinación de la cámara (Tilt)
+            try:
+                from src.helpers import MetricGeometry
+                state.saved_tilt = float(MetricGeometry.compute_tilt_angle(state.saved_rvec))
+            except Exception:
+                state.saved_tilt = 15.0  # Fallback si no está el método
+
+            # 🟢 5. ACTIVAR LA BANDERA DE CALIBRACIÓN CONGELADA
+            state.is_calibrated = True
+
+            print(f"🟢 [ÉXITO] Cámara calibrada correctamente.")
+            print(f"    -> depth_z: {state.saved_plane_z:.2f} cm")
+            print(f"    -> tilt: {state.saved_tilt:.1f}°")
+            print(f"    -> is_calibrated: {state.is_calibrated}")
+            print(f"-----------------------------------------\n")
+
+            return JSONResponse(content={
+                "status": "success",
+                "is_calibrated": True,
+                "plane_z_cm": round(state.saved_plane_z, 2),
+                "tilt_deg": round(state.saved_tilt, 1)
+            })
+
+        # 🔴 Si no se detectó el marcador al hacer clic
+        print("🔴 [ERROR] No se detectó marcador ArUco al intentar calibrar.")
+        print(f"-----------------------------------------\n")
+        return JSONResponse(
+            status_code=400,
+            content={
+                "status": "error",
+                "is_calibrated": False,
+                "message": "ArUco no detectado frente a la cámara al presionar el botón."
+            }
+        )
+
+    except Exception as e:
+        print(f"❌ [EXCEPCIÓN en /api/calibrate]: {e}")
+        return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
+    
 @app.post("/api/tool")
 async def update_tool(t: ToolUpdate):
     """Cambio entre Herramienta 1 (DETECT) y Herramienta 2 (PHYSICS)."""
@@ -88,23 +182,44 @@ async def update_physics_config(cfg: PhysicsConfigModel):
     state.physics.restitution = float(cfg.restitution)
     return {"status": "success", "gravity": state.physics.gravity, "restitution": state.physics.restitution}
 
-@app.post("/api/physics/drop")
-async def drop_ball(drop: BallDropModel):
-    h_frame, w_frame = state.last_frame_shape
-    if h_frame == 0 or w_frame == 0:
-        h_frame, w_frame = 480, 640
+@app.get("/api/debug/state", response_class=JSONResponse)
+async def debug_state():
+    return JSONResponse(content={
+        "state_memory_id": id(state),
+        "is_calibrated": getattr(state, "is_calibrated", False),
+        "saved_plane_z": getattr(state, "saved_plane_z", None),
+        "saved_tilt": getattr(state, "saved_tilt", None),
+        "saved_rvec_exists": getattr(state, "saved_rvec", None) is not None,
+        "saved_tvec_exists": getattr(state, "saved_tvec", None) is not None
+    })
 
-    u = int(drop.x_ratio * w_frame)
-    v = int(drop.y_ratio * h_frame)
+@app.post("/api/physics/drop", response_class=JSONResponse)
+async def handle_physics_drop(click: ClickTarget):
+    try:
+        h_frame, w_frame = state.last_frame_shape
+        if h_frame == 0 or w_frame == 0:
+            h_frame, w_frame = 480, 640
 
-    state.physics.spawn_ball(u, v)
-    return {"status": "success", "spawn_u": u, "spawn_v": v}
+        u = float(click.x_ratio * w_frame)
+        v = float(click.y_ratio * h_frame)
 
+        if state.active_tool == "PHYSICS" and state.projection_method == "2D":
+            state.physics.spawn_ball(u, v, state)
+            return {"status": "success", "spawn_u": u, "spawn_v": v, "camera_side": state.camera_side, "projection_method": state.projection_method}
+        elif state.active_tool == "PHYSICS" and state.projection_method == "3D":
+            state.physics.spawn_ball(u, v, state)
+            return {"status": "success", "spawn_u": u, "spawn_v": v, "camera_side": state.camera_side, "projection_method": state.projection_method}
+        else:
+            return {"status": "error", "message": "La herramienta activa no es PHYSICS o el método de proyección no es válido."}        
+    except Exception as e:
+        print(f"[Physics Drop Error] {e}")
+        return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
+    
 @app.post("/api/projection")
 async def update_projection(p: ProjectionUpdate):
     state.projection_method = p.projection_mode
     state.telemetry["projection_mode"] = p.projection_mode
-    state.telemetry["camera_side_2d"] = p.camera_side
+    state.telemetry["camera_side"] = p.camera_side
     return {"status": "success", "mode": p.projection_mode, "side": p.camera_side}
 
 @app.post("/api/mode", response_class=JSONResponse)
@@ -229,7 +344,7 @@ async def handle_select(click: ClickTarget):
         z_plane_cm = round(to_scalar(state.last_valid_depth_z) * 100.0, 1) if state.last_valid_depth_z else None
 
         proj_mode = state.telemetry.get("projection_mode", "2D")
-        cam_side = state.telemetry.get("camera_side_2d", "FRONTAL")
+        cam_side = state.telemetry.get("camera_side", "FRONTAL")
 
         if proj_mode == "2D":
             if cam_side in ["FRONTAL"]:
