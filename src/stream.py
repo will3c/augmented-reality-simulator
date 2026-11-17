@@ -49,9 +49,9 @@ def generate_frames():
 
             state.tilt_angle_deg = get_fixed_tilt_angle(state)
             if rvec_use is not None:
-                state.camera_side_2d = MetricGeometry.detect_camera_side_auto(rvec_use)
+                state.camera_side = MetricGeometry.detect_camera_side_auto(rvec_use)
             else:
-                state.camera_side_2d = "FRONTAL"
+                state.camera_side = "FRONTAL"
 
             # 🟢 3. Segmentación según el modo (YOLO / OTSU)
             corners_mask = corners if state.aruco_detected else None
@@ -64,7 +64,7 @@ def generate_frames():
             if state.active_tool == "PHYSICS":
                 state.physics.update(
                     dt,
-                    camera_side=state.camera_side_2d,
+                    camera_side=state.camera_side,
                     locked_target=state.locked_target,
                     frame_shape=state.last_frame_shape,
                 )
@@ -80,7 +80,7 @@ def generate_frames():
             )
 
             if state.active_tool == "PHYSICS":
-                FrameRenderer.draw_physics_ball(frame, state.physics)
+                FrameRenderer.draw_physics_ball(frame, state.physics, state)
 
             pose_ok = state.aruco_detected or getattr(state, "is_calibrated", False)
             FrameRenderer.draw_status_header(
@@ -91,7 +91,7 @@ def generate_frames():
                 seg_mode=state.detection_mode,
                 is_locked=is_locked,
                 active_tool=state.active_tool,
-                camera_side=state.camera_side_2d
+                camera_side=state.camera_side
             )
 
             # Telemetría
@@ -99,7 +99,7 @@ def generate_frames():
             state.telemetry["tool"] = state.active_tool
             state.telemetry["physics_active"] = getattr(state.physics, "active", False)
             state.telemetry["plane_z_cm"] = round(to_scalar(depth_z_use), 1) if depth_z_use is not None else None
-            state.telemetry["camera_side_2d"] = state.camera_side_2d
+            state.telemetry["camera_side"] = state.camera_side
             state.telemetry["locked"] = is_locked
 
         except Exception as e:

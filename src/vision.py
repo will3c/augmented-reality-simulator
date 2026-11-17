@@ -23,8 +23,16 @@ class PoseEstimator:
         ]
         
         self.parameters = cv2.aruco.DetectorParameters()
+
+        # 1. Permitir polígonos más deformados por la perspectiva
+        self.parameters.polygonalApproxAccuracyRate = 0.08  # (Por defecto ~0.05; subirlo a 0.08 - 0.10)
+
+        # 2. Reducir el tamaño/perímetro mínimo necesario para detectarlo
+        self.parameters.minMarkerPerimeterRate = 0.015      # (Por defecto ~0.03; bajarlo a 0.015 - 0.02)
+
+        # 3. Hacer la umbralización adaptativa más tolerante a cambios de luz y reflejos
         self.parameters.adaptiveThreshWinSizeMin = 3
-        self.parameters.adaptiveThreshWinSizeMax = 23
+        self.parameters.adaptiveThreshWinSizeMax = 25
         self.parameters.adaptiveThreshWinSizeStep = 10
         self.parameters.cornerRefinementMethod = cv2.aruco.CORNER_REFINE_SUBPIX
 

@@ -71,7 +71,7 @@ class AppState:
 
         # Métricas derivadas de la pose actual en vivo
         self.tilt_angle_deg: float = 0.0
-        self.camera_side_2d: str = "FRONTAL"
+        self.camera_side: str = "FRONTAL"
         self.cam_pos_3d: dict = {"x_cm": 0.0, "y_cm": 0.0, "z_cm": 0.0}
 
         # ==========================================
@@ -79,7 +79,7 @@ class AppState:
         # ==========================================
         self.detection_mode: str = "YOLO"       # "YOLO" | "OTSU"
         self.active_tool: str = "DETECT"         # "DETECT" | "SPAWN" | etc.
-        self.projection_method: str = "3D"       # "3D" (Mesa / Rodrigues) | "2D" (Lateral)
+        self.projection_method: str = "2D"       # "3D" (Mesa / Rodrigues) | "2D" (Lateral)
 
         # ==========================================
         # 6. SEGMENTACIÓN Y OBJETIVOS BLOQUEADOS
@@ -103,5 +103,10 @@ class AppState:
             "ball_height_cm": 0.0,
             "spawn_coords": None
         }
+
+        # ==========================================
+        # 8. ELEMENTOS FISICOS PARA LA SIMULACION (Motor de física)
+        # ==========================================
+        self.physics_engine = PhysicsEngine()
 
 state = AppState()

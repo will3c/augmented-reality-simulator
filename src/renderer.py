@@ -123,17 +123,51 @@ class FrameRenderer:
                             cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
 
     @staticmethod
-    def draw_physics_ball(frame, physics):
-        """Renderiza la pelota física interactiva indexando correctamente sus componentes (x, y)."""
-        if physics and physics.active:
-            px = int(physics.pos[0])
-            py = int(physics.pos[1])
-            r = int(physics.radius_px)
+    def draw_physics_ball(frame, physics, state=None):
+        """Renderiza la pelota física interactiva adaptando coordenadas para 2D y 3D."""
+        if not physics:
+            return
 
-            cv2.circle(frame, (px + 4, py + 4), r, (20, 20, 20), -1)
-            cv2.circle(frame, (px, py), r, (0, 140, 255), -1)
-            cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)
-            cv2.circle(frame, (px - r // 3, py - r // 3), max(2, r // 4), (255, 255, 255), -1, cv2.LINE_AA)
+        h, w = frame.shape[:2]
+        px, py, r = None, None, None
+
+        # 🟢 1. CÁLCULO PARA MODO 3D
+        if getattr(physics, "mode_3d", False):
+            engine_3d = getattr(physics, "engine_3d", None)
+            if engine_3d and getattr(engine_3d, "active", False):
+                # Obtener focal desde state (o usar 800.0 como fallback)
+                focal_px = float(getattr(state, "focal_length_px", getattr(state, "focal_length", 800.0))) if state else 800.0
+                
+                # Proyectar coordenadas métricas (X, Y, Z) cm -> (u, v) px
+                pos_2d = engine_3d.get_screen_position(focal_px, (h, w))
+                if pos_2d is not None:
+                    u, v, depth_z = pos_2d
+                    px = int(u)
+                    py = int(v)
+                    # Radio dinámico: empequeñece la pelota a mayor profundidad Z
+                    r = int(max(4, (2.5 * focal_px) / max(1.0, depth_z)))
+
+        # 🟡 2. CÁLCULO PARA MODO 2D
+        else:
+            engine_2d = getattr(physics, "engine_2d", physics)
+            if getattr(engine_2d, "active", False):
+                pos = getattr(engine_2d, "pos", [0, 0])
+                px = int(pos[0])
+                py = int(pos[1])
+                r = int(getattr(engine_2d, "radius_px", 15))
+
+        # 🎨 3. RENDERIZADO VISUAL (TU ESTILO ESTÉTICO)
+        if px is not None and py is not None and r is not None:
+            # Dibujar solo si está dentro de los límites del frame
+            if 0 <= px < w and 0 <= py < h:
+                # Sombra proyectada
+                cv2.circle(frame, (px + 4, py + 4), r, (20, 20, 20), -1)
+                # Cuerpo principal naranja (BGR: 0, 140, 255)
+                cv2.circle(frame, (px, py), r, (0, 140, 255), -1)
+                # Borde blanco suavizado
+                cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)
+                # Reflejo / Brillo especular
+                cv2.circle(frame, (px - r // 3, py - r // 3), max(2, r // 4), (255, 255, 255), -1, cv2.LINE_AA)
 
     @staticmethod
     def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False, active_tool="DETECT", camera_side="FRONTAL"):

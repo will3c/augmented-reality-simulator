@@ -1,3 +1,4 @@
+import cv2
 import numpy as np
 
 class PhysicsEngine2D:
@@ -5,6 +6,8 @@ class PhysicsEngine2D:
         self.reset()
 
     def reset(self):
+        self.plane_z_cm = 80.0
+        self.radius_px = 15.0
         self.active = False
         self.pos = np.array([320.0, 40.0], dtype=np.float32)   # Coordenadas (u, v) en px
         self.vel = np.array([0.0, 30.0], dtype=np.float32)     # Velocidad en pantalla (vu, vv)
@@ -19,9 +22,30 @@ class PhysicsEngine2D:
         self.restitution = 0.75     # Coeficiente de rebote (0.0 a 1.0)
         self.friction = 0.96
 
-    def spawn_ball(self, u, v, camera_side="FRONTAL"):
-        """Inicializa la pelota en las coordenadas (u, v) ajustadas según la vista."""
+    def spawn_ball(self, u, v, state):
+        """Inicializa la pelota guardando también la profundidad del plano calibrado."""
         self.pos = np.array([float(u), float(v)], dtype=np.float32)
+        camera_side = getattr(state, "camera_side", "FRONTAL") if state is not None else "FRONTAL"
+
+        # 🟢 Extraer la profundidad calibrada si se pasa el objeto state
+        if state is not None:
+            is_calibrated = getattr(state, "is_calibrated", False)
+            if is_calibrated:
+                self.plane_z_cm = getattr(state, "saved_plane_z", 80.0)
+            else:
+                self.plane_z_cm = getattr(state, "last_valid_depth_z", 80.0)
+        
+        side = str(camera_side).upper()
+        if side in ["TOP", "BOTTOM"]:
+            self.depth_z = 0.0
+            self.vel_z = 60.0
+            self.vel = np.array([0.0, 0.0], dtype=np.float32)
+        else:
+            self.vel = np.array([0.0, 30.0], dtype=np.float32)
+            self.depth_z = 0.0
+            self.vel_z = 0.0
+
+        self.active = True
         
         if camera_side in ["TOP", "BOTTOM"]:
             # Vista superior: cae hacia el fondo de la pantalla (Z)
@@ -48,36 +72,40 @@ class PhysicsEngine2D:
             self._update_side_view(dt, locked_target, frame_shape)
 
     def _update_side_view(self, dt, locked_target, frame_shape):
-        """Simulación para vistas donde la cámara está nivelada con la mesa."""
-        h_img, w_img = frame_shape
-        self.current_radius = self.base_radius
-
-        # Integración de gravedad sobre el eje V (pantalla)
-        self.vel[1] += self.gravity * dt
+        # 1. Aplicar Gravedad vertical (Y) e integrar movimiento
+        g_y = 980.0  # cm/s² (o píxeles/s²)
+        self.vel[1] += g_y * dt
         self.pos += self.vel * dt
 
-        r = self.current_radius
+        h_frame, w_frame = frame_shape if len(frame_shape) == 2 else (480, 640)
 
-        # Rebote en el suelo del vídeo
-        floor_y = h_img - r - 4
-        if self.pos[1] >= floor_y:
-            self.pos[1] = floor_y
-            self.vel[1] = -self.vel[1] * self.restitution
-            self.vel[0] *= self.friction
-            if abs(self.vel[1]) < 12.0:
-                self.vel[1] = 0.0
+        # 2. Rebote contra el suelo del frame (borde inferior)
+        if self.pos[1] >= h_frame - self.radius_px:
+            self.pos[1] = h_frame - self.radius_px
+            self.vel[1] *= -0.7  # Pérdida de energía por rebote
+            self.vel[0] *= 0.9   # Fricción lateral
 
-        # Rebote en las paredes laterales del vídeo
-        if self.pos[0] <= r:
-            self.pos[0] = r
-            self.vel[0] = -self.vel[0] * self.restitution
-        elif self.pos[0] >= w_img - r:
-            self.pos[0] = w_img - r
-            self.vel[0] = -self.vel[0] * self.restitution
-
-        # Colisión con la superficie del Objeto Bloqueado
-        if locked_target and "bbox" in locked_target:
-            self._check_bbox_collision(locked_target["bbox"])
+        # 3. 🟢 COLISIÓN CON EL CONTORNO REAL DEL OBJETO (LOCKED_TARGET)
+        if locked_target is not None and "contour" in locked_target:
+            contour = locked_target["contour"]
+            if contour is not None and len(contour) > 0:
+                u, v = float(self.pos[0]), float(self.pos[1])
+                
+                # Distancia firmada al contorno (> 0 adentro, < 0 afuera)
+                dist = cv2.pointPolygonTest(contour, (u, v), measureDist=True)
+                
+                # Si el borde toca el radio de la pelota
+                if dist >= -self.radius_px:
+                    normal = self._get_contour_normal(contour, u, v)
+                    
+                    # Desplazar fuera del objeto para evitar que se enganche
+                    overlap = self.radius_px + dist
+                    self.pos += normal * max(1.0, overlap)
+                    
+                    # Reflejar velocidad (Ecuación de rebote elástico)
+                    dot = np.dot(self.vel, normal)
+                    if dot < 0:  # Solo si se mueve hacia el objeto
+                        self.vel = (self.vel - 1.75 * dot * normal)
 
     def _update_top_down_view(self, dt, locked_target, frame_shape):
         """Simulación para vistas cénitales (gravedad hacia el plano Z)."""
@@ -139,3 +167,23 @@ class PhysicsEngine2D:
             elif min_d == dist_right:
                 self.pos[0] = right + r
                 self.vel[0] = abs(self.vel[0]) * self.restitution
+
+    def _get_contour_normal(self, contour, u, v):
+        """Encuentra el punto más cercano del contorno y retorna la normal unitaria hacia afuera."""
+        min_d = float("inf")
+        closest_pt = None
+
+        for pt in contour:
+            px, py = float(pt[0][0]), float(pt[0][1]) if len(pt.shape) == 2 else (float(pt[0]), float(pt[1]))
+            d_sq = (u - px)**2 + (v - py)**2
+            if d_sq < min_d:
+                min_d = d_sq
+                closest_pt = np.array([px, py], dtype=np.float32)
+
+        if closest_pt is not None:
+            normal = np.array([u, v], dtype=np.float32) - closest_pt
+            norm = np.linalg.norm(normal)
+            if norm > 0:
+                return normal / norm
+
+        return np.array([0.0, -1.0], dtype=np.float32)  # Normal fallback hacia arriba
