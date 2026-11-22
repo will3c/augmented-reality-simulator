@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SYS840 - Moteur métrique de réalité augmentée</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=7">
+    <link rel="stylesheet" href="/static/css/style.css?v=12">
 </head>
 <body>
     <div class="app-container">      
@@ -26,53 +26,81 @@
         <!-- SECTION 2 : PANNEAU DE TÉLÉMÉTRIE ET DIAGNOSTIC SYS840           -->
         <!-- ================================================================= -->         
         <section class="telemetry-panel-bottom">
-            <header class="panel-header">
-                <h3>📊 Tableau de bord télémétrique et diagnostic métrique</h3>
-                <span class="refresh-rate" id="fpsDisplay">FPS : 30,0 | Latence : 12 ms</span>
-            </header>
 
-            <div class="telemetry-tables">
-                <table class="telemetry-table">
+            <div class="telemetry-layout">
+                <div class="telemetry-table-tabs" role="tablist" aria-label="Tableaux de télémétrie">
+                    <button type="button" class="telemetry-table-tab active" role="tab" aria-selected="true" aria-controls="cameraTelemetryTable" data-table="cameraTelemetryTable" onclick="switchTelemetryTable('cameraTelemetryTable')">📷 Caméra</button>
+                    <button type="button" class="telemetry-table-tab" role="tab" aria-selected="false" aria-controls="obstacleTelemetryTable" data-table="obstacleTelemetryTable" onclick="switchTelemetryTable('obstacleTelemetryTable')">🎯 Obstacle</button>
+                    <button type="button" class="telemetry-table-tab" role="tab" aria-selected="false" aria-controls="ballTelemetryTable" data-table="ballTelemetryTable" onclick="switchTelemetryTable('ballTelemetryTable')">⚽ Simulation</button>
+                </div>
+                <div class="telemetry-tables">
+                <table id="cameraTelemetryTable" class="telemetry-table telemetry-data-table camera-telemetry-table active" role="tabpanel">
                     <thead>
                         <tr>
-                            <th class="col-cam" colspan="2">📷 1. Calibrage & Caméra (PnP)</th>
+                            <th class="col-cam" colspan="4">📷 1. Calibration et caméra (PnP)</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td><strong>État de la pose :</strong></td>
-                            <td><span id="pnpStatus" class="tag-status">Mémorisé</span></td>
+                            <td><span id="pnpStatus" class="tag-status" title="Indique si le système recherche le marqueur, dispose d’une pose active ou a perdu le marqueur.">Mémorisé</span></td>
+                            <td><strong>État de la calibration :</strong></td>
+                            <td><span id="calibrationStatus" class="tag-status not-calibrated" title="En cours si calibration_running est vrai ; sinon calibrée si is_calibrated est vrai ; sinon non calibrée.">Non calibrée</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Profondeur $Z_{ref}$ :</strong></td>
-                            <td><span id="camZ">45.20 cm</span></td>
+                            <td><strong>Pose valide :</strong></td>
+                            <td><span id="camPoseValid" title="Formule : valid = aruco_detected || is_calibrated.">Non</span></td>
+                            <td><strong>Marqueur ArUco détecté :</strong></td>
+                            <td><span id="arucoDetectionStatus" title="Vrai si une pose ArUco est estimée et qu’au moins un identifiant de marqueur est détecté dans l’image actuelle.">Non</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Profondeur de référence $Z$ :</strong></td>
+                            <td><span id="camZ" title="Profondeur Z de la pose mémorisée ou de la dernière pose valide. Conversion : Z en cm = Z en m × 100 lorsque Z est exprimé en mètres.">45.20 cm</span></td>
+                            <td><strong>Focale de calibration :</strong></td>
+                            <td><span id="camFocalCalibration" title="Valeur de focale configurée pour l’estimateur, exprimée en pixels.">800 px</span></td>
                         </tr>
                         <tr>
                             <td><strong>Focale ($f_x, f_y$):</strong></td>
-                            <td><span id="camFocal">(800.0, 800.0) px</span></td>
+                            <td><span id="camFocal" title="Éléments diagonaux de la matrice intrinsèque K : f_x = K[0,0] et f_y = K[1,1].">(800.0, 800.0) px</span></td>
+                            <td><strong>Point principal ($c_x, c_y$) :</strong></td>
+                            <td><span id="camPrincipalPoint" title="Point principal de la caméra extrait de K : c_x = K[0,2] et c_y = K[1,2], en pixels.">(320.0, 240.0) px</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Taille du marqueur :</strong></td>
+                            <td><span id="camMarkerSize" title="Taille physique du marqueur ArUco configurée pour l’estimation de pose, en centimètres.">12.0 cm</span></td>
+                            <td><strong>Inclinaison :</strong></td>
+                            <td><span id="camTilt" title="Calculée depuis r : R = Rodrigues(r), puis θ = arccos(|R[2,2]|), converti en degrés.">0,0°</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong>Orientation de la caméra :</strong></td>
+                            <td><span id="camSide" title="Classée à partir de la normale de la matrice de rotation R obtenue avec le vecteur de Rodrigues r.">FRONTALE</span></td>
+                            <td><strong>Position de la caméra (X, Y, Z) :</strong></td>
+                            <td><span id="camPosition" title="Centre de la caméra dans le repère du marqueur : C = -Rᵀt, exprimé en centimètres.">-- cm</span></td>
                         </tr>
                         <tr>
                             <td><strong>Vecteur $\vec{T} (T_x, T_y, T_z)$ :</strong></td>
-                            <td><span id="camTvec">(1.2, 3.4, 45.2) cm</span></td>
+                            <td><span id="camTvec" title="Translation estimée par PnP dans le repère caméra ; les composantes sont converties en centimètres.">(1.2, 3.4, 45.2) cm</span></td>
+                            <td><strong>Vecteur Rot. $\vec{r}$:</strong></td>
+                            <td><span id="camRvec" title="Vecteur de Rodrigues obtenu par PnP ; sa direction donne l’axe de rotation et sa norme l’angle, en radians.">(0.02, -0.15, 0.01) rad</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Vecteur Rot. $\vec{r}$:</strong></td>
-                            <td><span id="camRvec">(0.02, -0.15, 0.01) rad</span></td>
+                            <td><strong>Matrice de rotation $R$ :</strong></td>
+                            <td colspan="3"><span id="camRotationMatrix" title="Matrice 3×3 calculée à partir du vecteur r avec la formule de Rodrigues : R = Rodrigues(r).">--</span></td>
                         </tr>
                         <tr>
                             <td><strong>Couleur des axes :</strong></td>
-                            <td>
-                                <span class="axis-legend">
-                                    <span class="axis-x">X rouge</span>
-                                    <span class="axis-y">Y vert</span>
-                                    <span class="axis-z">Z bleu</span>
+                            <td colspan="3">
+                                <span class="axis-legend" title="Code couleur des axes dessinés sur l’image de la caméra.">
+                                    <span class="axis-x" title="Axe X : rouge.">X rouge</span>
+                                    <span class="axis-y" title="Axe Y : vert.">Y vert</span>
+                                    <span class="axis-z" title="Axe Z : bleu.">Z bleu</span>
                                 </span>
                             </td>
                         </tr>
                     </tbody>
                 </table>
 
-                <table class="telemetry-table">
+                <table id="obstacleTelemetryTable" class="telemetry-table telemetry-data-table" role="tabpanel" hidden>
                     <thead>
                         <tr>
                             <th class="col-obj" colspan="2">🎯 2. Obstacle sélectionné</th>
@@ -114,7 +142,7 @@
                     </tbody>
                 </table>
 
-                <table class="telemetry-table">
+                <table id="ballTelemetryTable" class="telemetry-table telemetry-data-table" role="tabpanel" hidden>
                     <thead>
                         <tr>
                             <th class="col-ball" colspan="2">⚽ 3. Balle de simulation (3D)</th>
@@ -143,6 +171,7 @@
                         </tr>
                     </tbody>
                 </table>
+                </div>
             </div>
         </section>          
         <!-- ================================================================= -->
@@ -187,6 +216,7 @@
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
                         ▶️ Démarrer la calibration
                     </button>
+                    <p id="calibrationFeedback" class="caption-text" role="status" aria-live="polite" hidden></p>
                 </div>
 
                 <div id="tabAlgorithms" class="tab-content hidden">
@@ -276,7 +306,7 @@
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=7"></script>
+    <script src="/static/js/app.js?v=15"></script>
     <script type="text/javascript" id="MathJax-script" async
     src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
 </script>
