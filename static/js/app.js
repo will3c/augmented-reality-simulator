@@ -2,6 +2,7 @@ let currentProjectionMode = "2D";
 let currentCameraSide = "FRONTAL";
 let currentActiveTool = "DETECT";
 let isObjectLocked = false;
+let calibrationActionVersion = 0;
 
 window.globalCalibration = {
     focal: 800,
@@ -9,7 +10,8 @@ window.globalCalibration = {
     tilt: 0.0,
     side: "FRONTAL",
     cam3D: { x: 0.0, y: 0.0, z: 0.0 },
-    isCalibrated: false
+    isCalibrated: false,
+    isTracking: false
 };
 
 window.MathJax = {
@@ -41,18 +43,39 @@ window.renderCalibrationUI = function() {
     }
 
     const sideElem = document.getElementById("savedSideVal");
-    if (sideElem) sideElem.textContent = cal.side;
+    const sideLabels = {
+        FRONTAL: "FRONTALE",
+        TOP: "SUPÉRIEURE",
+        RIGHT: "DROITE",
+        LEFT: "GAUCHE"
+    };
+    if (sideElem) sideElem.textContent = sideLabels[cal.side] || cal.side;
 
+    const calibrationTitle = document.getElementById("calibrationStateTitle");
+    if (calibrationTitle) {
+        calibrationTitle.textContent = cal.isTracking
+            ? "📡 Calibration en direct"
+            : cal.isCalibrated
+                ? "📌 Calibration mémorisée"
+                : "📌 Valeurs de calibration";
+    }
+
+    const calibrationButton = document.getElementById("applyConfigBtn");
+    if (calibrationButton) {
+        calibrationButton.textContent = cal.isTracking
+            ? "⏹ Terminer la calibration"
+            : "▶️ Démarrer la calibration";
+    }
 };
 
 window.switchTool = function(toolName) {
     if (toolName === "PHYSICS" && !isObjectLocked) {
-        console.warn("[JS] Not enable simulation of Physics without a locked object.");
+        console.warn("[JS] Impossible d’activer la simulation physique sans objet verrouillé.");
         return;
     }
 
     currentActiveTool = toolName;
-    console.log("[JS] Changing tool to:", toolName);
+    console.log("[JS] Outil sélectionné :", toolName);
 
     const btnDetect = document.getElementById("toolDetectBtn");
     const btnBall = document.getElementById("toolBallBtn");
@@ -156,59 +179,86 @@ window.setCameraSide2D = function(side) {
 };
 
 window.changeSegMode = function() {
-    const mode = document.getElementById("segModeSelect")?.value || "YOLO";
+    const selectedMode = document.getElementById("segModeSelect")?.value || "YOLO";
+    const otsuContainer = document.getElementById('otsuPreviewContainer');
+    const otsuFeedImg = document.getElementById('otsuFeed');
+
+    if (selectedMode === 'OTSU') {
+        // Afficher l'aperçu du masque binaire et réactiver le flux image
+        otsuContainer.style.display = 'block';
+        otsuFeedImg.src = "/otsu_feed?" + new Date().getTime(); // Force le rafraîchissement
+    } else {
+        // Masquer l'aperçu si le mode ML (YOLO) est sélectionné
+        otsuContainer.style.display = 'none';
+        otsuFeedImg.src = ""; // Libère le flux d'image
+    }
+
     fetch("/api/mode", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: mode })
+        body: JSON.stringify({ mode: selectedMode })
     })
     .then(res => {
-        if (!res.ok) throw new Error("Error al cambiar modo");
+        if (!res.ok) throw new Error("Erreur lors du changement de mode.");
         return res.json();
     })
     .then(data => {
-        console.log("[SegMode] Modo cambiado con éxito a:", data.mode);
-        // 🟢 Limpiar solo la selección visual sin alterar window.globalCalibration
+        console.log(`Le mode de détection a changé pour : ${selectedMode}`);
         window.resetSelectionUI();
     })
-    .catch(err => console.error("[JS Error - changeSegMode]", err));
+    .catch(err => console.error("[Erreur lors du changement de mode]", err));
 };
 
-// Actualizar parámetros de calibración y guardarlos como valores predefinidos
-window.applyCalibrationAndReset = function() {
-    const focal = Number(document.getElementById("focalInput")?.value || 800);
-    const size = Number(document.getElementById("sizeInput")?.value || 12);
-    const mode = document.getElementById("segModeSelect")?.value || "YOLO";
+window.applyCalibrationAndReset = async function() {
+    calibrationActionVersion += 1;
+    const calibrationButton = document.getElementById("applyConfigBtn");
+    const calibrationFeedback = document.getElementById("calibrationFeedback");
+    if (calibrationButton) calibrationButton.disabled = true;
+    if (calibrationFeedback) {
+        calibrationFeedback.hidden = true;
+        calibrationFeedback.textContent = "";
+    }
 
-    // 1. Guardar configuración básica (focal, tamaño marcador, modo segmentación)
-    fetch("/api/config", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            focal: String(focal),
-            size: String(size),
-            mode: mode
-        })
-    })
-    .then(res => res.json())
-    .then(() => {
-        // 🟢 2. LLAMAR AHORA SÍ A /api/calibrate PARA CONGELAR EL ESTADO (is_calibrated = True)
-        return fetch("/api/calibrate", { method: "POST" });
-    })
-    .then(res => res.json())
-    .then(calibData => {
-        if (calibData.status === "success" || calibData.is_calibrated) {
-            console.log("%c✓ Calibración ejecutada y congelada con éxito:", "color: green; font-weight: bold;", calibData);
-        } else {
-            console.warn("⚠️ Advertencia al calibrar:", calibData.message || "Aruco no detectado en el instante de hacer clic");
+    try {
+        if (!window.globalCalibration.isTracking) {
+            const focal = Number(document.getElementById("focalInput")?.value || 800);
+            const size = Number(document.getElementById("sizeInput")?.value || 12);
+            const mode = document.getElementById("segModeSelect")?.value || "YOLO";
+            const configResponse = await fetch("/api/config", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ focal: String(focal), size: String(size), mode })
+            });
+            const configData = await configResponse.json();
+            if (!configResponse.ok) {
+                throw new Error(configData.message || "Impossible d’appliquer la configuration caméra.");
+            }
         }
-        // 3. Actualizar la telemetría una vez para reflejar los valores congelados en pantalla
-        return window.updateTelemetry();
-    })
-    .then(() => {
-        window.resetSelectionUI();
-    })
-    .catch(err => console.error("[JS Error - Apply Calibration]", err));
+
+        const response = await fetch("/api/calibrate", { method: "POST" });
+        const calibrationData = await response.json();
+        if (!response.ok) {
+            throw new Error(calibrationData.message || "Impossible de terminer la calibration.");
+        }
+
+        window.globalCalibration.isTracking = Boolean(calibrationData.calibration_running);
+        window.globalCalibration.isCalibrated = Boolean(calibrationData.is_calibrated);
+        window.renderCalibrationUI();
+        await updateStateView();
+
+        if (calibrationData.status === "tracking") {
+            window.resetSelectionUI();
+        }
+    } catch (error) {
+        console.error("[Erreur de calibration]", error);
+        if (calibrationFeedback) {
+            calibrationFeedback.textContent = error.message || String(error);
+            calibrationFeedback.style.color = "#f85149";
+            calibrationFeedback.hidden = false;
+        }
+    } finally {
+        if (calibrationButton) calibrationButton.disabled = false;
+    }
 };
 
 window.updatePhysicsParams = function() {
@@ -235,6 +285,20 @@ window.unlockObject = function() {
         .then(() => window.resetSelectionUI());
 };
 
+window.switchTelemetryTable = function(targetTableId) {
+    document.querySelectorAll(".telemetry-data-table").forEach(table => {
+        const isActive = table.id === targetTableId;
+        table.classList.toggle("active", isActive);
+        table.hidden = !isActive;
+    });
+
+    document.querySelectorAll(".telemetry-table-tab").forEach(button => {
+        const isActive = button.dataset.table === targetTableId;
+        button.classList.toggle("active", isActive);
+        button.setAttribute("aria-selected", String(isActive));
+    });
+};
+
 window.resetSelectionUI = function() {
     fetch("/api/unlock", { method: "POST" }).catch(() => {});
 
@@ -249,12 +313,12 @@ window.resetSelectionUI = function() {
 
     const status = document.getElementById("targetStatusVal");
     if (status) {
-        status.textContent = "Buscando objeto...";
+        status.textContent = "Recherche d’un objet…";
         status.style.color = "#3fb950";
     }
 
-    // Limpia únicamente los campos del objeto seleccionado
-    document.getElementById("targetNameVal").textContent = "Ninguno";
+    // Efface uniquement les champs de l’objet sélectionné.
+    document.getElementById("targetNameVal").textContent = "Aucun";
     document.getElementById("targetWidthVal").textContent = "-- cm";
     document.getElementById("targetHeightVal").textContent = "-- cm";
     document.getElementById("targetDepthVal").textContent = "-- cm";
@@ -297,14 +361,14 @@ window.onVideoClick = function(evt) {
     const y_ratio = Math.max(0.0, Math.min(1.0, clickY / renderH));
 
     if (currentActiveTool === "PHYSICS") {
-        // Lanzamiento interactivo de la pelota en modo físico
+        // Lancement interactif de la balle en mode physique.
         fetch("/api/physics/drop", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
         });
     } else {
-        // Selección de objeto en modo detección
+        // Sélection d’un objet en mode détection.
         fetch("/api/select", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -315,7 +379,7 @@ window.onVideoClick = function(evt) {
             if (data && data.locked && data.target) {
                 isObjectLocked = true;
                 
-                // Activar el botón de la pelota
+                // Active le bouton de simulation de la balle.
                 const btnBall = document.getElementById("toolBallBtn");
                 if (btnBall) {
                     btnBall.disabled = false;
@@ -324,20 +388,20 @@ window.onVideoClick = function(evt) {
 
                 const status = document.getElementById("targetStatusVal");
                 if (status) {
-                    status.textContent = "🔒 FIJADO Y BLOQUEADO";
+                    status.textContent = "🔒 Objet verrouillé";
                     status.style.color = "#f85149";
                 }
 
-                document.getElementById("targetNameVal").textContent = data.target.name || "Objeto";
+                document.getElementById("targetNameVal").textContent = data.target.name || "Objet";
                 document.getElementById("targetWidthVal").textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
                 document.getElementById("targetHeightVal").textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
                 document.getElementById("targetDepthVal").textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
                 
-                // Obtener el valor del ángulo (de target o de la raíz del objeto)
+                // Récupère l’angle depuis la cible ou la réponse principale.
                 const tiltVal = data.target.tilt_angle_deg ?? data.tilt_angle_deg ?? 0.0;
                 document.getElementById("targetAngleVal").textContent = `${tiltVal}°`;
 
-                // 🟢 Actualizar el ángulo en la pestaña de Calibración
+                // Met à jour l’angle dans l’onglet de calibration.
                 const savedTilt = document.getElementById("savedTiltVal");
                 if (savedTilt) {
                     savedTilt.textContent = `${tiltVal}°`;
@@ -357,73 +421,83 @@ window.onVideoClick = function(evt) {
     }
 };
 
-// 🟢 Consulta /api/telemetry, guarda en globalCalibration y refresca la UI
-window.updateTelemetry = function() {
-    return fetch("/api/telemetry")
-        .then(res => res.json())
-        .then(t => {
-            // 🟢 Leer la propiedad enviada desde FastAPI
-            const isArucoDetected = Boolean(t.aruco_detected);
-            window.globalCalibration.isCalibrated = t.is_calibrated ?? false;
-
-            if (isArucoDetected) {
-                // 🟢 Si el ArUco es visible, actualizamos la calibración global
-                if (t.focal_length_px) window.globalCalibration.focal = t.focal_length_px;
-                if (t.marker_size_cm) window.globalCalibration.size = t.marker_size_cm;
-                window.globalCalibration.tilt = t.tilt_angle_deg ?? 0.0;
-                window.globalCalibration.side = t.camera_side || "FRONTAL";
-                
-                if (t.cam_pos_3d) {
-                    window.globalCalibration.cam3D = {
-                        x: t.cam_pos_3d.x_cm ?? 0,
-                        y: t.cam_pos_3d.y_cm ?? 0,
-                        z: t.cam_pos_3d.z_cm ?? 0
-                    };
-                }
-                window.globalCalibration.isCalibrated = true;
-
-                // Actualizar interfaz normal
-                window.renderCalibrationUI();
-            } else {
-                // 🔴 Si NO hay marcador ArUco frente a la cámara
-                const savedTiltElem = document.getElementById("savedTiltVal");
-                if (savedTiltElem) {
-                    savedTiltElem.textContent = "⚠️ NO CALIBRADO (Sin ArUco)";
-                    savedTiltElem.style.color = "#f85149"; // Rojo
-                }
-            }
-
-            // Retornar el booleano para encadenar promesas
-            return isArucoDetected;
-        })
-        .catch(err => {
-            console.error("[JS Error - Telemetry]", err);
-            return false;
-        });
-};
-
 /**
- * Application Frontend SYS840 - Synchronisation en temps réel et télémétrie.
- * Lit les structures 'camera', 'obstacle' et 'ball' retournées par /api/state.
+ * Synchronisation en temps réel des structures camera, obstacle et ball.
+ * Les données de calibration sont aussi fournies par /api/camera/state.
  */
 
-setInterval(updateTelemetryTable, 2000);
+setInterval(updateStateView, 2000);
 
-async function updateTelemetryTable() {
+async function updateStateView() {
+    const requestVersion = calibrationActionVersion;
     try {
         const response = await fetch('/api/camera/state');
         const data = await response.json();
+        if (requestVersion !== calibrationActionVersion) return;
 
         const cam = data.camera;
         const obj = data.obstacle;
         const ball = data.ball;
 
+        if (typeof cam.is_calibrated === "boolean") {
+            window.globalCalibration.isCalibrated = cam.is_calibrated;
+        }
+        if (typeof cam.calibration_running === "boolean") {
+            window.globalCalibration.isTracking = cam.calibration_running;
+        }
+        window.globalCalibration.focal = cam.focal_length_px ?? cam.fx;
+        window.globalCalibration.size = cam.marker_size_cm ?? cam.marker_size;
+        window.globalCalibration.tilt = cam.tilt_angle_deg ?? 0;
+        window.globalCalibration.side = cam.camera_side || "FRONTAL";
+        if (cam.cam_pos_3d) {
+            window.globalCalibration.cam3D = {
+                x: cam.cam_pos_3d.x_cm ?? 0,
+                y: cam.cam_pos_3d.y_cm ?? 0,
+                z: cam.cam_pos_3d.z_cm ?? 0
+            };
+        }
+        window.renderCalibrationUI();
+
         // 1. Colonne 1 : Modèle Sténopé & PnP (camera)
-        document.getElementById('pnpStatus').innerText = cam.status;
-        document.getElementById('camZ').innerText = cam.z_depth.toFixed(2);
-        document.getElementById('camFocal').innerText = `(${cam.fx.toFixed(1)}, ${cam.fy.toFixed(1)})`;
-        document.getElementById('camTvec').innerText = `(${cam.tvec[0].toFixed(1)}, ${cam.tvec[1].toFixed(1)}, ${cam.tvec[2].toFixed(1)})`;
-        document.getElementById('camRvec').innerText = `(${cam.rvec[0].toFixed(2)}, ${cam.rvec[1].toFixed(2)}, ${cam.rvec[2].toFixed(2)})`;
+        const cameraStatusLabels = {
+            SEARCHING: "Recherche du marqueur",
+            ACTIVE: "Pose active",
+            LOST: "Marqueur perdu"
+        };
+        const calibrationStatus = cam.calibration_running
+            ? { label: "Calibration en cours", className: "calibrating" }
+            : cam.is_calibrated
+                ? { label: "Calibrée", className: "calibrated" }
+                : { label: "Non calibrée", className: "not-calibrated" };
+        const calibrationStatusElement = document.getElementById("calibrationStatus");
+        calibrationStatusElement.innerText = calibrationStatus.label;
+        calibrationStatusElement.classList.remove("calibrated", "calibrating", "not-calibrated");
+        calibrationStatusElement.classList.add(calibrationStatus.className);
+        document.getElementById("camPoseValid").innerText = cam.valid ? "Oui" : "Non";
+        document.getElementById("arucoDetectionStatus").innerText = cam.aruco_detected ? "Oui" : "Non";
+        document.getElementById('pnpStatus').innerText = cameraStatusLabels[cam.status] || cam.status;
+        document.getElementById('camZ').innerText = `${cam.z_depth.toFixed(2)} cm`;
+        document.getElementById("camFocalCalibration").innerText = `${Number(cam.focal_length_px ?? cam.fx).toFixed(1)} px`;
+        document.getElementById('camFocal').innerText = `(${cam.fx.toFixed(1)}, ${cam.fy.toFixed(1)}) px`;
+        document.getElementById("camPrincipalPoint").innerText = `(${cam.cx.toFixed(1)}, ${cam.cy.toFixed(1)}) px`;
+        document.getElementById("camMarkerSize").innerText = `${Number(cam.marker_size_cm ?? cam.marker_size).toFixed(1)} cm`;
+        document.getElementById("camTilt").innerText = `${Number(cam.tilt_angle_deg ?? 0).toFixed(1)}°`;
+        const cameraSideLabels = {
+            FRONTAL: "FRONTALE",
+            TOP: "SUPÉRIEURE",
+            RIGHT: "DROITE",
+            LEFT: "GAUCHE"
+        };
+        document.getElementById("camSide").innerText = cameraSideLabels[cam.camera_side] || cam.camera_side;
+        const cameraPosition = cam.cam_pos_3d;
+        document.getElementById("camPosition").innerText = cameraPosition
+            ? `(${cameraPosition.x_cm.toFixed(1)}, ${cameraPosition.y_cm.toFixed(1)}, ${cameraPosition.z_cm.toFixed(1)}) cm`
+            : "-- cm";
+        document.getElementById('camTvec').innerText = `(${cam.tvec[0].toFixed(1)}, ${cam.tvec[1].toFixed(1)}, ${cam.tvec[2].toFixed(1)}) cm`;
+        document.getElementById('camRvec').innerText = `(${cam.rvec[0].toFixed(2)}, ${cam.rvec[1].toFixed(2)}, ${cam.rvec[2].toFixed(2)}) rad`;
+        document.getElementById("camRotationMatrix").innerText = Array.isArray(cam.R_matrix)
+            ? cam.R_matrix.map(row => `(${row.map(value => Number(value).toFixed(3)).join(", ")})`).join(" ")
+            : "--";
 
         // 2. Colonne 2 : Binarisation & Contours (obstacle)
         document.getElementById('objId').innerText = `#${obj.selected_id}`;
@@ -433,17 +507,18 @@ async function updateTelemetryTable() {
         document.getElementById('objMode').innerText = obj.detection_mode;
 
         // 3. Colonne 3 : Simulation Corps Rigide (ball)
-        document.getElementById('ballState').innerText = ball.is_moving ? "En Vol (Euler)" : "Repos / Impact";
+        document.getElementById('ballState').innerText = ball.is_moving ? "En vol (Euler)" : "Au repos / à l’impact";
         document.getElementById('ballPos').innerText = `(${ball.pos_3d[0].toFixed(1)}, ${ball.pos_3d[1].toFixed(1)}, ${ball.pos_3d[2].toFixed(1)})`;
         document.getElementById('ballVel').innerText = `(${ball.vel_3d[0].toFixed(1)}, ${ball.vel_3d[1].toFixed(1)}, ${ball.vel_3d[2].toFixed(1)})`;
         document.getElementById('ballMaterial').innerText = `${ball.material} (e=${ball.e_restitution}, μ=${ball.mu_friction})`;
 
     } catch (error) {
-        console.error("[SYS840] Erreur lors de la mise à jour télémétrique :", error);
+        console.error("[SYS840] Erreur lors de la mise à jour de l’état :", error);
     }
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    updateStateView();
     fetch("/api/tool", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
