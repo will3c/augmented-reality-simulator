@@ -59,6 +59,16 @@
                             <td><strong>Vecteur Rot. $\vec{r}$:</strong></td>
                             <td><span id="camRvec">(0.02, -0.15, 0.01) rad</span></td>
                         </tr>
+                        <tr>
+                            <td><strong>Couleur des axes :</strong></td>
+                            <td>
+                                <span class="axis-legend">
+                                    <span class="axis-x">X rouge</span>
+                                    <span class="axis-y">Y vert</span>
+                                    <span class="axis-z">Z bleu</span>
+                                </span>
+                            </td>
+                        </tr>
                     </tbody>
                 </table>
 
@@ -167,7 +177,7 @@
                     </div>
 
                     <div class="card-saved-values">
-                        <h4>📌 Calibration mémorisée</h4>
+                        <h4 id="calibrationStateTitle">📌 Valeurs de calibration</h4>
                         <div class="telemetry-row"><span>Focale :</span> <strong id="savedFocalVal">800 px</strong></div>
                         <div class="telemetry-row"><span>Marqueur :</span> <strong id="savedSizeVal">12,0 cm</strong></div>
                         <div class="telemetry-row"><span>Inclinaison (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
@@ -175,7 +185,7 @@
                     </div>
 
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
-                        🔄 Mettre à jour la calibration et réinitialiser
+                        ▶️ Démarrer la calibration
                     </button>
                 </div>
 
@@ -187,9 +197,8 @@
                             <option value="OTSU">Seuil d’Otsu (traitement classique)</option>
                         </select>
                     </div>                    
-                    <p class="caption-text">Le changement d’algorithme réinitialisera la détection et l’objet verrouillé.</p>
                     <!-- Conteneur d'Aperçu du Masque Binaire Otsu (Affiché uniquement en mode OTSU) -->
-                    <div id="otsuPreviewContainer" class="otsu-preview-box" style="display: block;">
+                    <div id="otsuPreviewContainer" class="otsu-preview-box" style="display: none;">
                         <p class="preview-label">📷 Masque Binaire en Temps Réel (Otsu $\sigma_B^2$)</p>
                         <div class="preview-img-wrapper">
                             <img id="otsuFeed" src="/otsu_feed" alt="Masque Binaire Otsu" class="preview-img">
