@@ -96,7 +96,7 @@ class PhysicsEngine2D:
                 
                 # Si el borde toca el radio de la pelota
                 if dist >= -self.radius_px:
-                    normal = self._get_contour_normal(contour, u, v)
+                    normal = self._get_contour_normal(contour, u, v, is_inside=dist > 0)
                     
                     # Desplazar fuera del objeto para evitar que se enganche
                     overlap = self.radius_px + dist
@@ -168,22 +168,57 @@ class PhysicsEngine2D:
                 self.pos[0] = right + r
                 self.vel[0] = abs(self.vel[0]) * self.restitution
 
-    def _get_contour_normal(self, contour, u, v):
-        """Encuentra el punto más cercano del contorno y retorna la normal unitaria hacia afuera."""
+    def _get_contour_normal(self, contour, u, v, is_inside=False):
+        """Return the outward unit normal at the nearest point on the contour."""
+        points = np.asarray(contour, dtype=np.float32).reshape(-1, 2)
+        if len(points) < 2:
+            return np.array([0.0, -1.0], dtype=np.float32)
+
+        point = np.array([u, v], dtype=np.float32)
         min_d = float("inf")
         closest_pt = None
+        closest_edge = None
 
-        for pt in contour:
-            px, py = float(pt[0][0]), float(pt[0][1]) if len(pt.shape) == 2 else (float(pt[0]), float(pt[1]))
-            d_sq = (u - px)**2 + (v - py)**2
+        for start, end in zip(points, np.roll(points, -1, axis=0)):
+            edge = end - start
+            edge_length_sq = float(np.dot(edge, edge))
+            if edge_length_sq <= 1e-12:
+                continue
+
+            projection = np.clip(np.dot(point - start, edge) / edge_length_sq, 0.0, 1.0)
+            candidate = start + projection * edge
+            d_sq = float(np.dot(point - candidate, point - candidate))
             if d_sq < min_d:
                 min_d = d_sq
-                closest_pt = np.array([px, py], dtype=np.float32)
+                closest_pt = candidate
+                closest_edge = edge
 
-        if closest_pt is not None:
-            normal = np.array([u, v], dtype=np.float32) - closest_pt
-            norm = np.linalg.norm(normal)
-            if norm > 0:
-                return normal / norm
+        if closest_pt is None:
+            return np.array([0.0, -1.0], dtype=np.float32)
 
-        return np.array([0.0, -1.0], dtype=np.float32)  # Normal fallback hacia arriba
+        normal = point - closest_pt
+        norm = float(np.linalg.norm(normal))
+        if norm > 1e-6:
+            if is_inside:
+                normal = -normal
+            return normal / norm
+
+        normal = np.array([-closest_edge[1], closest_edge[0]], dtype=np.float32)
+        normal_length = float(np.linalg.norm(normal))
+        if normal_length > 1e-6:
+            normal /= normal_length
+            point_plus = point + normal
+            point_minus = point - normal
+            plus_inside = cv2.pointPolygonTest(
+                contour, (float(point_plus[0]), float(point_plus[1])), False
+            ) >= 0
+            minus_inside = cv2.pointPolygonTest(
+                contour, (float(point_minus[0]), float(point_minus[1])), False
+            ) >= 0
+            if plus_inside != minus_inside:
+                return -normal if plus_inside else normal
+
+        speed = float(np.linalg.norm(self.vel))
+        if speed > 1e-6:
+            return -self.vel / speed
+        return np.array([0.0, -1.0], dtype=np.float32)
