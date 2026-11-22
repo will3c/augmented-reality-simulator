@@ -373,7 +373,15 @@ body {
     font-weight: bold;
 }
 
+.telemetry-layout {
+    display: grid;
+    grid-template-columns: 128px minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+}
+
 .telemetry-tables {
+    min-width: 0;
     display: block;
 }
 
@@ -384,18 +392,20 @@ body {
 
 .telemetry-table-tabs {
     display: flex;
-    gap: 8px;
-    margin-bottom: 8px;
-    border-bottom: 1px solid #30363d;
+    flex-direction: column;
+    gap: 6px;
+    padding-right: 8px;
+    border-right: 1px solid #30363d;
 }
 
 .telemetry-table-tab {
     padding: 8px 12px;
     border: 0;
-    border-bottom: 2px solid transparent;
+    border-right: 2px solid transparent;
     background: transparent;
     color: #8b949e;
     font-weight: 600;
+    text-align: left;
     cursor: pointer;
 }
 
@@ -406,7 +416,7 @@ body {
 
 .telemetry-table-tab.active {
     color: #58a6ff;
-    border-bottom-color: #1f6feb;
+    border-right-color: #1f6feb;
 }
 
 .telemetry-table {
