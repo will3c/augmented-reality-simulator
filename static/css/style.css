@@ -13,18 +13,23 @@ body {
 }
 
 .app-container {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 50%;
+    grid-template-rows: 60% 40%;
+    grid-template-areas:
+        "viewport control"
+        "telemetry telemetry";
     height: 100vh;
     width: 100vw;
 }
 
 .viewport-section {
-    flex: 1;
+    grid-area: viewport;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     padding: 16px;
-    background: #161b22;
-    border-right: 1px solid #30363d;
 }
 
 .main-header {
@@ -69,28 +74,34 @@ body {
 
 .tool-selector-bar {
     display: flex;
-    gap: 12px;
     margin-top: 12px;
+    border-bottom: 1px solid #30363d;
 }
 
 .tool-btn {
     flex: 1;
-    padding: 10px;
+    padding: 10px 8px;
     font-weight: 600;
     font-size: 0.85rem;
-    border-radius: 6px;
-    border: 1px solid #30363d;
-    background: #21262d;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 4px 4px 0 0;
+    margin-bottom: -1px;
+    background: transparent;
     color: #8b949e;
     cursor: pointer;
     transition: all 0.2s ease;
 }
 
+.tool-btn:hover:not(:disabled) {
+    color: #c9d1d9;
+    background: rgba(110, 118, 129, 0.15);
+}
+
 .tool-btn.active {
-    background: #1f6feb;
-    color: #ffffff;
-    border-color: #388bfd;
-    box-shadow: 0 0 10px rgba(31, 111, 235, 0.4);
+    background: #21262d;
+    color: #58a6ff;
+    border-bottom-color: #1f6feb;
 }
 
 .tool-btn.disabled {
@@ -99,12 +110,16 @@ body {
 }
 
 .control-panel {
-    width: 390px;
+    grid-area: control;
+    width: auto;
+    min-width: 0;
+    min-height: 0;
     padding: 16px;
     display: flex;
     flex-direction: column;
-    gap: 14px;
     background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 8px;
     overflow-y: auto;
     position: relative;
     z-index: 100;
@@ -311,4 +326,96 @@ body {
 
 .btn-secondary:hover {
     background: #3c444d;
+}
+
+/* Styling du panneau de télémétrie inférieur */
+.telemetry-panel-bottom {
+    grid-area: telemetry;
+    min-height: 0;
+    overflow-y: auto;
+    background-color: #1a1e24;
+    border: 1px solid #2d343f;
+    border-radius: 8px;
+    padding: 12px;
+    color: #e1e6ed;
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+
+.panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #3a4250;
+    padding-bottom: 8px;
+    margin-bottom: 10px;
+}
+
+.panel-header h3 {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #00d2ff;
+}
+
+.refresh-rate {
+    font-size: 0.8rem;
+    color: #00ff87;
+    font-weight: bold;
+}
+
+.telemetry-tables {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.telemetry-tables > .telemetry-table {
+    min-width: 0;
+    table-layout: fixed;
+}
+
+.telemetry-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+}
+
+.telemetry-table th {
+    padding: 8px 10px;
+    text-align: left;
+    border-bottom: 2px solid #00d2ff;
+    font-size: 0.85rem;
+}
+
+.col-cam { color: #00d2ff; }
+.col-obj { color: #ffb703; }
+.col-ball { color: #00ff87; }
+
+.telemetry-table td {
+    padding: 6px 10px;
+    border-bottom: 1px solid #2a313d;
+    overflow-wrap: anywhere;
+}
+
+.telemetry-table td:first-child {
+    width: 52%;
+}
+
+.telemetry-table tr:hover {
+    background-color: #242b35;
+}
+
+.tag-status {
+    background-color: #0288d1;
+    color: #fff;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.75rem;
+}
+
+.tag-mode {
+    background-color: #ff8c00;
+    color: #fff;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.75rem;
 }
