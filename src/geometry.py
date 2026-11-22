@@ -41,6 +41,28 @@ class MetricGeometry:
             return 0.0
 
     @staticmethod
+    def camera_vertical_reference(camera_side):
+        if str(camera_side).upper() in ["TOP", "BOTTOM"]:
+            return np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        return np.array([0.0, 1.0, 0.0], dtype=np.float64)
+
+    @staticmethod
+    def compute_camera_tilt_from_table(rvec, camera_side=None):
+        if rvec is None:
+            return 0.0
+        try:
+            rotation, _ = cv2.Rodrigues(np.asarray(rvec, dtype=np.float64).reshape(3, 1))
+            if camera_side is None:
+                camera_side = MetricGeometry.detect_camera_side_auto(rvec)
+            camera_vertical = MetricGeometry.camera_vertical_reference(camera_side)
+            plane_normal = rotation[:, 2]
+            cos_angle = abs(float(np.dot(plane_normal, camera_vertical)))
+            cos_angle = min(1.0, max(0.0, cos_angle))
+            return round(float(np.degrees(np.arccos(cos_angle))), 1)
+        except (cv2.error, TypeError, ValueError):
+            return 0.0
+
+    @staticmethod
     def compute_ground_homography(rvec, tvec, cam_matrix):
         if rvec is None or tvec is None or cam_matrix is None:
             return None
@@ -64,6 +86,37 @@ class MetricGeometry:
             return cv2.perspectiveTransform(pts, H_inv)
         except Exception:
             return None
+
+    @staticmethod
+    def project_pixels_to_plane_cm(points, rvec, tvec, cam_matrix):
+        if points is None or rvec is None or tvec is None:
+            return None
+        homography = MetricGeometry.compute_ground_homography(rvec, tvec, cam_matrix)
+        if homography is None:
+            return None
+        plane_points = MetricGeometry.unproject_contour_to_plane(
+            np.asarray(points, dtype=np.float32).reshape((-1, 1, 2)),
+            homography,
+        )
+        if plane_points is None:
+            return None
+        plane_points_cm = plane_points.reshape((-1, 2)) * 100.0
+        if not np.isfinite(plane_points_cm).all():
+            return None
+        return plane_points_cm.astype(np.float32)
+
+    @staticmethod
+    def plane_points_to_camera_cm(points_cm, rvec, tvec):
+        if points_cm is None or rvec is None or tvec is None:
+            return None
+        rotation, _ = cv2.Rodrigues(np.asarray(rvec, dtype=np.float64).reshape(3, 1))
+        translation_m = np.asarray(tvec, dtype=np.float64).reshape(3)
+        points_cm = np.asarray(points_cm, dtype=np.float64).reshape(-1, 2)
+        points_m = np.column_stack((points_cm / 100.0, np.zeros(len(points_cm))))
+        points_camera_cm = (points_m @ rotation.T + translation_m) * 100.0
+        if not np.isfinite(points_camera_cm).all():
+            return None
+        return points_camera_cm.astype(np.float32)
 
     @staticmethod
     def measure_object_on_plane(contour, rvec, tvec, cam_matrix):

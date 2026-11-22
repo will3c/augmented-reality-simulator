@@ -94,11 +94,15 @@ def get_fixed_tilt_angle(state) -> float:
     """
     # 🟢 1. Si ya se calibró, se mantiene FIJO con la pose guardada
     if getattr(state, "is_calibrated", False) and getattr(state, "saved_rvec", None) is not None:
-        return MetricGeometry.compute_tilt_angle(state.saved_rvec)
+        return MetricGeometry.compute_camera_tilt_from_table(
+            state.saved_rvec,
+            getattr(state, "saved_camera_side", None),
+        )
     
     # 🟢 2. Si no se ha calibrado pero el ArUco está en pantalla
     elif getattr(state, "aruco_detected", False) and state.last_rvec is not None:
-        return MetricGeometry.compute_tilt_angle(state.last_rvec)
+        camera_side = MetricGeometry.detect_camera_side_auto(state.last_rvec)
+        return MetricGeometry.compute_camera_tilt_from_table(state.last_rvec, camera_side)
     
     # 🔴 3. Valor por defecto si no hay calibración ni ArUco
     return 0.0
@@ -135,7 +139,10 @@ def format_calibration_telemetry(rvec, tvec, is_calibrated=False):
     }
 
     # 🟢 3. Ángulo de inclinación global del plano
-    tilt_angle = MetricGeometry.compute_tilt_angle(rvec)
+    tilt_angle = MetricGeometry.compute_camera_tilt_from_table(
+        rvec,
+        MetricGeometry.detect_camera_side_auto(rvec),
+    )
 
     return {
         "tvec_explained": tvec_info,

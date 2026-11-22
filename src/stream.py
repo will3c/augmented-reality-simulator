@@ -56,7 +56,9 @@ def generate_frames():
             # 🟢 3. Segmentación según el modo (YOLO / OTSU)
             corners_mask = corners if state.aruco_detected else None
             if state.detection_mode == "OTSU":
-                state.current_obstacles, _ = state.otsu_detector.detect_obstacles(frame, corners_mask)
+                state.current_obstacles, otsu_mask = state.otsu_detector.detect_obstacles(frame, corners_mask)
+                if otsu_mask is not None:
+                    state.latest_otsu_frame = otsu_mask.copy()
             else:
                 state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
 
@@ -78,6 +80,46 @@ def generate_frames():
                 focal_length=focal_px,
                 aruco_center=state.last_aruco_center if state.aruco_detected else None
             )
+
+            if (
+                state.is_calibrated
+                and state.saved_rvec is not None
+                and state.saved_tvec is not None
+            ):
+                reference_camera_matrix = (
+                    state.saved_camera_matrix
+                    if state.saved_camera_matrix is not None
+                    else state.estimator.cam_matrix
+                )
+                reference_dist_coeffs = (
+                    state.saved_dist_coeffs
+                    if state.saved_dist_coeffs is not None
+                    else state.estimator.dist_coeffs
+                )
+                reference_marker_size = (
+                    state.saved_marker_size
+                    if state.saved_marker_size is not None
+                    else state.estimator.marker_size
+                )
+                FrameRenderer.draw_table_reference_axes(
+                    frame,
+                    state.saved_rvec,
+                    state.saved_tvec,
+                    reference_camera_matrix,
+                    reference_dist_coeffs,
+                    reference_marker_size,
+                    MetricGeometry.camera_vertical_reference(state.saved_camera_side),
+                    state.saved_tilt,
+                )
+            elif state.aruco_detected:
+                FrameRenderer.draw_camera_axes(
+                    frame,
+                    state.last_rvec,
+                    state.last_tvec,
+                    state.estimator.cam_matrix,
+                    state.estimator.dist_coeffs,
+                    state.estimator.marker_size
+                )
 
             if state.active_tool == "PHYSICS":
                 FrameRenderer.draw_physics_ball(frame, state.physics, state)
@@ -108,3 +150,19 @@ def generate_frames():
         _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+
+
+def generate_otsu_frames():
+    while True:
+        otsu_frame = state.latest_otsu_frame
+        if otsu_frame is None:
+            time.sleep(0.05)
+            continue
+
+        encoded, buffer = cv2.imencode(".jpg", otsu_frame)
+        if not encoded:
+            raise RuntimeError("Unable to encode the Otsu preview frame")
+
+        yield (b'--frame\r\n'
+               b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
+        time.sleep(0.03)

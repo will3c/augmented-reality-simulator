@@ -123,31 +123,122 @@ class FrameRenderer:
                             cv2.FONT_HERSHEY_SIMPLEX, 0.45, color, 1, cv2.LINE_AA)
 
     @staticmethod
+    def draw_camera_axes(frame, rvec, tvec, camera_matrix, dist_coeffs, marker_size):
+        rvec = np.asarray(rvec, dtype=np.float64).reshape(3, 1)
+        tvec = np.asarray(tvec, dtype=np.float64).reshape(3, 1)
+        axis_length = max(float(marker_size) * 0.5, 0.01)
+        cv2.drawFrameAxes(frame, camera_matrix, dist_coeffs, rvec, tvec, axis_length, 2)
+
+    @staticmethod
+    def draw_table_reference_axes(
+        frame,
+        rvec,
+        tvec,
+        camera_matrix,
+        dist_coeffs,
+        marker_size,
+        camera_vertical_reference,
+        tilt_angle_deg,
+    ):
+        rotation, _ = cv2.Rodrigues(np.asarray(rvec, dtype=np.float64).reshape(3, 1))
+        origin_camera = rotation @ np.zeros(3) + np.asarray(tvec, dtype=np.float64).reshape(3)
+        if origin_camera[2] <= 1e-6:
+            return
+
+        axis_length = max(float(marker_size) * 2.0, 0.12)
+        vertical_marker = rotation.T @ np.asarray(
+            camera_vertical_reference, dtype=np.float64
+        ).reshape(3)
+        points = np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [axis_length, 0.0, 0.0],
+                [0.0, axis_length, 0.0],
+                [0.0, 0.0, axis_length],
+                vertical_marker * axis_length,
+            ],
+            dtype=np.float64,
+        )
+        image_points, _ = cv2.projectPoints(
+            points,
+            np.asarray(rvec, dtype=np.float64).reshape(3, 1),
+            np.asarray(tvec, dtype=np.float64).reshape(3, 1),
+            camera_matrix,
+            dist_coeffs,
+        )
+        projected = image_points.reshape(-1, 2)
+        origin = projected[0]
+        height, width = frame.shape[:2]
+        if not np.isfinite(projected).all():
+            return
+        if not (0 <= origin[0] < width and 0 <= origin[1] < height):
+            return
+
+        origin_point = tuple(np.rint(origin).astype(int))
+        axes = (
+            (1, (0, 0, 255), "X"),
+            (2, (0, 220, 0), "Y"),
+            (3, (255, 120, 0), "N"),
+            (4, (0, 255, 255), "V"),
+        )
+        for endpoint_index, color, label in axes:
+            endpoint = projected[endpoint_index]
+            if np.max(np.abs(endpoint)) > 4 * max(width, height):
+                continue
+            endpoint_point = tuple(np.rint(endpoint).astype(int))
+            draw_dashed_line(frame, origin_point, endpoint_point, color, 2, 8)
+            cv2.putText(
+                frame,
+                label,
+                endpoint_point,
+                cv2.FONT_HERSHEY_SIMPLEX,
+                0.5,
+                color,
+                1,
+                cv2.LINE_AA,
+            )
+
+        label_origin = (origin_point[0] + 8, max(18, origin_point[1] - 12))
+        cv2.putText(
+            frame,
+            f"Inclinaison camera: {tilt_angle_deg:.1f} deg",
+            label_origin,
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.48,
+            (255, 255, 255),
+            1,
+            cv2.LINE_AA,
+        )
+
+    @staticmethod
     def draw_physics_ball(frame, physics, state=None):
-        """Renderiza la pelota física interactiva adaptando coordenadas para 2D y 3D."""
+        """Renderiza la pelota ajustando su radio proyectado según la profundidad Z real."""
         if not physics:
             return
 
         h, w = frame.shape[:2]
         px, py, r = None, None, None
 
-        # 🟢 1. CÁLCULO PARA MODO 3D
+        # 🟢 MODO 3D
         if getattr(physics, "mode_3d", False):
             engine_3d = getattr(physics, "engine_3d", None)
             if engine_3d and getattr(engine_3d, "active", False):
-                # Obtener focal desde state (o usar 800.0 como fallback)
                 focal_px = float(getattr(state, "focal_length_px", getattr(state, "focal_length", 800.0))) if state else 800.0
+                if getattr(engine_3d, "table_mode", False) and engine_3d.camera_matrix is not None:
+                    focal_px = float(engine_3d.camera_matrix[0, 0])
                 
-                # Proyectar coordenadas métricas (X, Y, Z) cm -> (u, v) px
+                # Obtener proyección (u, v, depth_z)
                 pos_2d = engine_3d.get_screen_position(focal_px, (h, w))
                 if pos_2d is not None:
                     u, v, depth_z = pos_2d
                     px = int(u)
                     py = int(v)
-                    # Radio dinámico: empequeñece la pelota a mayor profundidad Z
-                    r = int(max(4, (2.5 * focal_px) / max(1.0, depth_z)))
+                    
+                    # 🟢 CALCULO DE PERSPECTIVA: A mayor depth_z, menor radio proyectado en píxeles
+                    radius_cm = getattr(engine_3d, "radius_cm", 2.5)
+                    r = int(max(3, (radius_cm * focal_px) / max(1.0, depth_z)))
 
-        # 🟡 2. CÁLCULO PARA MODO 2D
+        # 🟡 MODO 2D
         else:
             engine_2d = getattr(physics, "engine_2d", physics)
             if getattr(engine_2d, "active", False):
@@ -156,18 +247,13 @@ class FrameRenderer:
                 py = int(pos[1])
                 r = int(getattr(engine_2d, "radius_px", 15))
 
-        # 🎨 3. RENDERIZADO VISUAL (TU ESTILO ESTÉTICO)
+        # DIBUJAR EN PANTALLA
         if px is not None and py is not None and r is not None:
-            # Dibujar solo si está dentro de los límites del frame
             if 0 <= px < w and 0 <= py < h:
-                # Sombra proyectada
-                cv2.circle(frame, (px + 4, py + 4), r, (20, 20, 20), -1)
-                # Cuerpo principal naranja (BGR: 0, 140, 255)
-                cv2.circle(frame, (px, py), r, (0, 140, 255), -1)
-                # Borde blanco suavizado
-                cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)
-                # Reflejo / Brillo especular
-                cv2.circle(frame, (px - r // 3, py - r // 3), max(2, r // 4), (255, 255, 255), -1, cv2.LINE_AA)
+                cv2.circle(frame, (px + 3, py + 3), r, (20, 20, 20), -1)              # Sombra
+                cv2.circle(frame, (px, py), r, (0, 140, 255), -1)                    # Cuerpo
+                cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)      # Borde
+                cv2.circle(frame, (px - r // 3, py - r // 3), max(1, r // 4), (255, 255, 255), -1) # Brillo
 
     @staticmethod
     def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False, active_tool="DETECT", camera_side="FRONTAL"):
