@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SYS840 - AR Metric Engine</title>
+    <title>SYS840 - Moteur métrique de réalité augmentée</title>
     <link rel="stylesheet" href="/static/css/style.css?v=7">
 </head>
 <body>
@@ -13,13 +13,13 @@
         <!-- ================================================================= -->
         <div class="viewport-section">
             <header class="main-header">
-                <h2>SYS840: AR Metric Engine</h2>
-                <!-- Indicateur dynamique d'état du calibrage (mis à jour par JS) -->
-                <span class="badge" id="systemStatus">Pose PnP Active</span>
+                <h2>SYS840 : Moteur métrique de réalité augmentée</h2>
+                <!-- Indicateur dynamique de l'état du calibrage (mis à jour par JavaScript) -->
+                <span class="badge" id="systemStatus">Pose PnP active</span>
             </header>
-            <!-- Conteneur d'injection du flux vidéo temps réel -->
+            <!-- Conteneur du flux vidéo en temps réel -->
             <div class="video-container">
-                <img id="videoFeed" src="/video_feed" alt="Flux Vidéo Temps Réel" onclick="onVideoClick(event)">
+                <img id="videoFeed" src="/video_feed" alt="Flux vidéo en temps réel" onclick="onVideoClick(event)">
             </div>
         </div>
         <!-- ================================================================= -->
@@ -27,8 +27,8 @@
         <!-- ================================================================= -->         
         <section class="telemetry-panel-bottom">
             <header class="panel-header">
-                <h3>📊 Tableau de Bord Télémétrique & Diagnostic Métrique</h3>
-                <span class="refresh-rate" id="fpsDisplay">FPS: 30.0 | Latence: 12ms</span>
+                <h3>📊 Tableau de bord télémétrique et diagnostic métrique</h3>
+                <span class="refresh-rate" id="fpsDisplay">FPS : 30,0 | Latence : 12 ms</span>
             </header>
 
             <div class="telemetry-tables">
@@ -40,11 +40,11 @@
                     </thead>
                     <tbody>
                         <tr>
-                            <td><strong>Statut Pose:</strong></td>
+                            <td><strong>État de la pose :</strong></td>
                             <td><span id="pnpStatus" class="tag-status">Mémorisé</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Profondeur $Z_{ref}$:</strong></td>
+                            <td><strong>Profondeur $Z_{ref}$ :</strong></td>
                             <td><span id="camZ">45.20 cm</span></td>
                         </tr>
                         <tr>
@@ -52,7 +52,7 @@
                             <td><span id="camFocal">(800.0, 800.0) px</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Vecteur $\vec{T} (T_x, T_y, T_z)$:</strong></td>
+                            <td><strong>Vecteur $\vec{T} (T_x, T_y, T_z)$ :</strong></td>
                             <td><span id="camTvec">(1.2, 3.4, 45.2) cm</span></td>
                         </tr>
                         <tr>
@@ -65,40 +65,40 @@
                 <table class="telemetry-table">
                     <thead>
                         <tr>
-                            <th class="col-obj" colspan="2">🎯 2. Obstacle Sélectionné</th>
+                            <th class="col-obj" colspan="2">🎯 2. Obstacle sélectionné</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
-                            <td><strong>ID Obstacle:</strong></td>
+                            <td><strong>ID de l’obstacle :</strong></td>
                             <td><span id="objId">#01 (Polygone)</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Centre $2D (u, v)$:</strong></td>
+                            <td><strong>Centre $2D (u, v)$ :</strong></td>
                             <td><span id="objUV">(320, 240) px</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Surface ($A$):</strong></td>
+                            <td><strong>Surface ($A$) :</strong></td>
                             <td><span id="objArea">1450 px²</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Vecteur Normal $\vec{n}$:</strong></td>
+                            <td><strong>Vecteur normal $\vec{n}$ :</strong></td>
                             <td><span id="objNormal">(-0.707, 0.707)</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Mode Détection:</strong></td>
+                            <td><strong>Mode de détection :</strong></td>
                             <td><span id="objMode" class="tag-mode">Otsu / Adaptatif</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Largeur assignée (W):</strong></td>
+                            <td><strong>Largeur attribuée (W) :</strong></td>
                             <td><span id="compWVal">--</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Hauteur assignée (H):</strong></td>
+                            <td><strong>Hauteur attribuée (H) :</strong></td>
                             <td><span id="compHVal">--</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Profondeur assignée (L/Z):</strong></td>
+                            <td><strong>Profondeur attribuée (L/Z) :</strong></td>
                             <td><span id="compLVal">--</span></td>
                         </tr>
                     </tbody>
@@ -107,28 +107,28 @@
                 <table class="telemetry-table">
                     <thead>
                         <tr>
-                            <th class="col-ball" colspan="2">⚽ 3. Balle de Simulation (3D)</th>
+                            <th class="col-ball" colspan="2">⚽ 3. Balle de simulation (3D)</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
-                            <td><strong>État Physique:</strong></td>
-                            <td><span id="ballState">En Vol / En Mouvement</span></td>
+                            <td><strong>État physique :</strong></td>
+                            <td><span id="ballState">En vol / En mouvement</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Position $3D (X, Y, Z):</strong></td>
+                            <td><strong>Position $3D (X, Y, Z) :</strong></td>
                             <td><span id="ballPos">(0.0, -12.5, 42.1) cm</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Vitesse $\vec{v} (v_x, v_y, v_z)$:</strong></td>
+                            <td><strong>Vitesse $\vec{v} (v_x, v_y, v_z)$ :</strong></td>
                             <td><span id="ballVel">(12.4, -45.0, 3.2) cm/s</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Matériau ($e, \mu$):</strong></td>
+                            <td><strong>Matériau ($e, \mu$) :</strong></td>
                             <td><span id="ballMaterial">Caoutchouc ($e=0.88, \mu=0.10$)</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Vecteur Gravité $\vec{g}$:</strong></td>
+                            <td><strong>Vecteur de gravité $\vec{g}$ :</strong></td>
                             <td><span id="ballGravity">(0, 981.0, 0) cm/s²</span></td>
                         </tr>
                     </tbody>
@@ -142,117 +142,126 @@
             <header class="panel-header">
                 <h3>⚙️ Tableau de configuration</h3>
             </header>
-            <!-- Barre de sélection des modes d'interaction (Fases du système) -->
+            <!-- Barre de sélection des modes d’interaction (phases du système) -->
             <div class="tool-selector-bar">
-                <button type="button" id="toolDetectBtn" class="tool-btn active" onclick="switchTool('DETECT')">🎯 1. Mode Détection et Inspection</button>
-                <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled onclick="switchTool('PHYSICS')">⚽ 2. Simulation Physique (Balle)</button>
+                <button type="button" id="toolDetectBtn" class="tool-btn active" onclick="switchTool('DETECT')">🎯 1. Détection et inspection</button>
+                <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled onclick="switchTool('PHYSICS')">⚽ 2. Simulation physique (balle)</button>
             </div>
             <div class="card highlight-card" id="detectionPanel">
                 <div class="tab-header">
-                    <button type="button" class="tab-btn active" id="tabBtnCalib" data-tab="tabCalibration" onclick="switchTab('tabCalibration')">📐 Calibración</button>
-                    <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" onclick="switchTab('tabAlgorithms')">🤖 Algoritmos</button>
-                    <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" onclick="switchTab('tabSelectedObject')">📌 Objeto Seleccionado</button>
+                    <button type="button" class="tab-btn active" id="tabBtnCalib" data-tab="tabCalibration" onclick="switchTab('tabCalibration')">📐 Calibration</button>
+                    <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" onclick="switchTab('tabAlgorithms')">🤖 Algorithmes</button>
+                    <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" onclick="switchTab('tabSelectedObject')">📌 Objet sélectionné</button>
                 </div>
 
                 <div id="tabCalibration" class="tab-content">
-                    <div class="form-group">
-                        <label for="focalInput">Distancia Focal (px):</label>
-                        <input type="number" id="focalInput" value="800" step="10">
-                    </div>
-                    <div class="form-group">
-                        <label for="sizeInput">Tamaño Marcador ArUco (cm):</label>
-                        <input type="number" id="sizeInput" value="12" step="0.5">
+                    <div class="calibration-inputs">
+                        <div class="form-group">
+                            <label for="focalInput">Distance focale (px) :</label>
+                            <input type="number" id="focalInput" value="800" min="100" max="2000" step="10">
+                        </div>
+                        <div class="form-group">
+                            <label for="sizeInput">Taille du marqueur ArUco (cm) :</label>
+                            <input type="number" id="sizeInput" value="12" min="1" max="100" step="0.5">
+                        </div>
                     </div>
 
                     <div class="card-saved-values">
-                        <h4>📌 Calibración en Memoria</h4>
-                        <div class="telemetry-row"><span>Focal:</span> <strong id="savedFocalVal">800 px</strong></div>
-                        <div class="telemetry-row"><span>Marcador:</span> <strong id="savedSizeVal">12.0 cm</strong></div>
-                        <div class="telemetry-row"><span>Inclinación (θ):</span> <strong id="savedTiltVal">0.0°</strong></div>
-                        <div class="telemetry-row"><span>Orientación:</span> <strong id="savedSideVal">FRONTAL</strong></div>
+                        <h4>📌 Calibration mémorisée</h4>
+                        <div class="telemetry-row"><span>Focale :</span> <strong id="savedFocalVal">800 px</strong></div>
+                        <div class="telemetry-row"><span>Marqueur :</span> <strong id="savedSizeVal">12,0 cm</strong></div>
+                        <div class="telemetry-row"><span>Inclinaison (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
+                        <div class="telemetry-row"><span>Orientation :</span> <strong id="savedSideVal">FRONTALE</strong></div>
                     </div>
 
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
-                        🔄 Actualizar Calibración y Reiniciar
+                        🔄 Mettre à jour la calibration et réinitialiser
                     </button>
                 </div>
 
                 <div id="tabAlgorithms" class="tab-content hidden">
                     <div class="form-group">
-                        <label for="segModeSelect">Modelo de Segmentación:</label>
+                        <label for="segModeSelect">Modèle de segmentation :</label>
                         <select id="segModeSelect" onchange="changeSegMode(this.value)">
-                            <option value="YOLO" selected>YOLOv8-seg (Segmentación IA)</option>
-                            <option value="OTSU">Otsu Thresholding (Procesamiento Clásico)</option>
+                            <option value="YOLO" selected>YOLOv8-seg (segmentation par IA)</option>
+                            <option value="OTSU">Seuil d’Otsu (traitement classique)</option>
                         </select>
+                    </div>                    
+                    <p class="caption-text">Le changement d’algorithme réinitialisera la détection et l’objet verrouillé.</p>
+                    <!-- Conteneur d'Aperçu du Masque Binaire Otsu (Affiché uniquement en mode OTSU) -->
+                    <div id="otsuPreviewContainer" class="otsu-preview-box" style="display: block;">
+                        <p class="preview-label">📷 Masque Binaire en Temps Réel (Otsu $\sigma_B^2$)</p>
+                        <div class="preview-img-wrapper">
+                            <img id="otsuFeed" src="/otsu_feed" alt="Masque Binaire Otsu" class="preview-img">
+                        </div>
                     </div>
-                    <p class="caption-text">Al cambiar el algoritmo se reiniciará la detección y el objeto bloqueado.</p>
                 </div>
 
                 <div id="tabSelectedObject" class="tab-content hidden">
                     <div class="telemetry-block">
                         <div class="telemetry-row highlight-row">
-                            <span>Estado Selección:</span>
-                            <strong id="targetStatusVal">Buscando objeto...</strong>
+                            <span>État de la sélection :</span>
+                            <strong id="targetStatusVal">Recherche d’un objet…</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Objeto Bloqueado:</span>
-                            <strong id="targetNameVal">Ninguno</strong>
+                            <span>Objet verrouillé :</span>
+                            <strong id="targetNameVal">Aucun</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Ancho (W):</span>
+                            <span>Largeur (W) :</span>
                             <strong id="targetWidthVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Alto (H):</span>
+                            <span>Hauteur (H) :</span>
                             <strong id="targetHeightVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Profundidad (Z ArUco):</span>
+                            <span>Profondeur (Z ArUco) :</span>
                             <strong id="targetDepthVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row highlight-row">
-                            <span>Ángulo Inclinación (θ):</span>
+                            <span>Angle d’inclinaison (θ) :</span>
                             <strong id="targetAngleVal">--°</strong>
                         </div>
                     </div>
-                    <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Desbloquear Objeto</button>
+                    <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Déverrouiller l’objet</button>
                 </div>
             </div>
 
             <div class="card highlight-card-purple hidden" id="simulationPanel">
                 <div class="mode-toggle-group">
-                    <button type="button" class="toggle-btn active" id="btnMode2D" onclick="setProjectionMode('2D')">🖼️ Modo 2D</button>
-                    <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Modo 3D (ArUco)</button>
+                    <button type="button" class="toggle-btn active" id="btnMode2D" onclick="setProjectionMode('2D')">🖼️ Mode 2D</button>
+                    <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Mode 3D (ArUco)</button>
                 </div>
 
                 <div id="panel3DControls" class="projection-subpanel hidden">
                     <div class="telemetry-block">
                         <div class="telemetry-row">
-                            <span>Posición Cámara (X, Y, Z):</span>
+                            <span>Position de la caméra (X, Y, Z) :</span>
                             <strong id="camPos3DVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Profundidad Z Plano:</span>
+                            <span>Profondeur du plan Z :</span>
                             <strong id="planeZ3DVal">-- cm</strong>
                         </div>
                     </div>
                 </div>
 
                 <div id="physicsPanel" class="card highlight-card-orange">
-                    <h3>⚽ 3. Simulación Física de la Pelota</h3>
+                    <h3>⚽ 3. Simulation physique de la balle</h3>
                     <p class="caption-text" style="margin-bottom: 10px;">
-                        Haz clic en cualquier zona del video para lanzar la pelota y hacerla rebotar contra el objeto bloqueado.
+                        Cliquez sur une zone de la vidéo pour lancer la balle et la faire rebondir contre l’objet verrouillé.
                     </p>
                     
                     <div class="form-group">
-                        <label for="gravityInput">Gravedad (g px/s²):</label>
+                        <label for="gravityInput">Gravité (g px/s²) :</label>
                         <input type="number" id="gravityInput" value="980" step="50" onchange="updatePhysicsParams()">
                     </div>
                     <div class="form-group">
-                        <label for="restitutionInput">Rebote / Elasticidad (0.0 a 1.0):</label>
+                        <label for="restitutionInput">Rebond / élasticité (de 0,0 à 1,0) :</label>
                         <input type="number" id="restitutionInput" value="0.75" step="0.05" min="0" max="1.0" onchange="updatePhysicsParams()">
                     </div>
-                    <button type="button" class="btn-secondary" onclick="resetPhysicsBall()">↺ Reiniciar Pelota</button>
+                    <button type="button" class="btn-secondary" onclick="resetPhysicsBall()">↺ Réinitialiser la balle</button>
                 </div>
             </div>            
         </aside>
