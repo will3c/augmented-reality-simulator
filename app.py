@@ -7,7 +7,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 
 from src.state import state, ToolUpdate, ClickTarget
-from src.stream import generate_frames
+from src.stream import generate_frames, generate_otsu_frames
 from src.geometry import MetricGeometry
 from src.helpers import to_scalar
 
@@ -46,118 +46,70 @@ def index(request: Request):
 def video_feed():
     return StreamingResponse(generate_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
-@app.get("/api/telemetry", response_class=JSONResponse)
-async def get_telemetry():
-    # 🟢 1. Validar que el ArUco esté VISIBLE en el cuadro actual
-    if getattr(state, "aruco_detected", False) and state.last_rvec is not None and state.last_tvec is not None:
-        state.telemetry["tilt_angle_deg"] = to_scalar(MetricGeometry.compute_tilt_angle(state.last_rvec))
-        state.telemetry["camera_side"] = MetricGeometry.detect_camera_side_auto(state.last_rvec)
-    else:
-        state.telemetry["cam_pos_3d"] = None
-        state.telemetry["tilt_angle_deg"] = 0.0
-
-    is_calibrated = getattr(state, "is_calibrated", False)
-    if is_calibrated:
-        # 🟢 1. Usar los valores congelados fijados en la calibración
-        plane_z = state.saved_plane_z
-        tilt_angle = state.saved_tilt
-        state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.saved_rvec, state.saved_tvec)                
-    else:
-        # 🟡 2. Si no está calibrado, mostrar las lecturas en vivo con ruido
-        raw_z = getattr(state, "last_valid_depth_z", None)
-        plane_z = float(raw_z) * 100.0 if raw_z and float(raw_z) < 10.0 else (raw_z or 0.0)
-        
-        try:            
-            state.telemetry["cam_pos_3d"] = MetricGeometry.compute_camera_pose_3d(state.last_rvec, state.last_tvec)                
-            tilt_angle = MetricGeometry.compute_tilt_angle(state.last_rvec) if state.last_rvec is not None else 0.0
-        except Exception:
-            tilt_angle = 0.0
-
-    # 🟢 2. Construir la respuesta completa para el cliente JS
-    return JSONResponse(content={
-        "is_calibrated": is_calibrated,
-        "plane_z_cm": round(plane_z, 2) if plane_z else None,
-        "tilt_angle_deg": round(tilt_angle, 1) if tilt_angle else None,        
-        "focal_length_px": getattr(state, "focal_length_px", 800.0),
-        "marker_size_cm": getattr(state, "marker_size_cm", 12.0),
-        "camera_side": state.telemetry.get("camera_side", "FRONTAL"),
-        "aruco_detected": getattr(state, "aruco_detected", False)
-    })
+@app.get("/otsu_feed")
+def otsu_feed():
+    return StreamingResponse(generate_otsu_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
 @app.post("/api/calibrate", response_class=JSONResponse)
 async def calibrate_camera():
-    """
-    Endpoint invocado al hacer clic en el botón de calibración desde la interfaz.
-    Congela los vectores de rotación/traslación del ArUco y establece la bandera
-    state.is_calibrated = True para permitir mediciones 2D/3D y física sin depender del marcador.
-    """
     try:
-        print(f"\n--- [PETICIÓN /api/calibrate ENTRANTE] ---")
-        print(f"ID del objeto state: {id(state)}")
-        print(f"ArUco detectado?: {getattr(state, 'aruco_detected', False)}")
-        print(f"last_rvec existe?: {getattr(state, 'last_rvec', None) is not None}")
-
-        # 1. Verificar si el marcador ArUco está visible en vivo en este milisegundo
-        aruco_ok = getattr(state, "aruco_detected", False)
-        rvec_ok = getattr(state, "last_rvec", None) is not None
-        tvec_ok = getattr(state, "last_tvec", None) is not None
-
-        if aruco_ok and rvec_ok and tvec_ok:
-            # 🟢 2. Congelar copias independientes de los vectores de pose 3D
-            state.saved_rvec = state.last_rvec.copy() if hasattr(state.last_rvec, "copy") else state.last_rvec
-            state.saved_tvec = state.last_tvec.copy() if hasattr(state.last_tvec, "copy") else state.last_tvec
-
-            # 🟢 3. Guardar la profundidad Z fija (escalada a centímetros)
-            raw_z = None
-            if hasattr(state, "last_valid_depth_z") and state.last_valid_depth_z is not None:
-                raw_z = state.last_valid_depth_z
-            elif state.saved_tvec is not None:
-                raw_z = float(state.saved_tvec[2]) if len(state.saved_tvec) > 2 else float(state.saved_tvec[2][0])
-
-            # Convertir a cm si viene en metros (< 10)
-            if raw_z is not None:
-                raw_z = float(raw_z)
-                state.saved_plane_z = raw_z * 100.0 if raw_z < 10.0 else raw_z
-            else:
-                state.saved_plane_z = 86.6  # Valor fallback por defecto
-
-            # 🟢 4. Calcular e indicar el ángulo de inclinación de la cámara (Tilt)
-            try:
-                from src.helpers import MetricGeometry
-                state.saved_tilt = float(MetricGeometry.compute_tilt_angle(state.saved_rvec))
-            except Exception:
-                state.saved_tilt = 15.0  # Fallback si no está el método
-
-            # 🟢 5. ACTIVAR LA BANDERA DE CALIBRACIÓN CONGELADA
-            state.is_calibrated = True
-
-            print(f"🟢 [ÉXITO] Cámara calibrada correctamente.")
-            print(f"    -> depth_z: {state.saved_plane_z:.2f} cm")
-            print(f"    -> tilt: {state.saved_tilt:.1f}°")
-            print(f"    -> is_calibrated: {state.is_calibrated}")
-            print(f"-----------------------------------------\n")
-
+        if not state.calibration_running:
+            state.is_calibrated = False
+            state.calibration_running = True
+            state.saved_rvec = None
+            state.saved_tvec = None
+            state.saved_plane_z = None
+            state.saved_tilt = 0.0
+            state.saved_camera_side = "FRONTAL"
+            state.aruco_detected = False
+            state.last_rvec = None
+            state.last_tvec = None
+            state.last_valid_depth_z = None
+            state.tilt_angle_deg = 0.0
+            state.camera_side = "FRONTAL"
+            state.telemetry["camera_side"] = "FRONTAL"
+            state.sync_camera_state()
             return JSONResponse(content={
-                "status": "success",
-                "is_calibrated": True,
-                "plane_z_cm": round(state.saved_plane_z, 2),
-                "tilt_deg": round(state.saved_tilt, 1)
+                "status": "tracking",
+                "calibration_running": True,
+                "is_calibrated": False
             })
 
-        # 🔴 Si no se detectó el marcador al hacer clic
-        print("🔴 [ERROR] No se detectó marcador ArUco al intentar calibrar.")
-        print(f"-----------------------------------------\n")
-        return JSONResponse(
-            status_code=400,
-            content={
-                "status": "error",
-                "is_calibrated": False,
-                "message": "ArUco no detectado frente a la cámara al presionar el botón."
-            }
-        )
+        if state.last_rvec is None or state.last_tvec is None:
+            return JSONResponse(
+                status_code=400,
+                content={
+                    "status": "error",
+                    "calibration_running": True,
+                    "message": "Aucun marqueur ArUco n’a été détecté pendant la calibration."
+                }
+            )
+
+        state.saved_rvec = state.last_rvec.copy()
+        state.saved_tvec = state.last_tvec.copy()
+        raw_z = state.last_valid_depth_z
+        if raw_z is None:
+            raw_z = float(state.saved_tvec.reshape(-1)[2])
+        raw_z = float(raw_z)
+        state.saved_plane_z = raw_z * 100.0 if raw_z < 10.0 else raw_z
+        state.saved_tilt = float(MetricGeometry.compute_tilt_angle(state.saved_rvec))
+        state.saved_camera_side = MetricGeometry.detect_camera_side_auto(state.saved_rvec)
+        state.camera_side = state.saved_camera_side
+        state.sync_camera_state()
+        state.is_calibrated = True
+        state.calibration_running = False
+        state.camera["status"] = "ACTIVE"
+        state.camera["valid"] = True
+
+        return JSONResponse(content={
+            "status": "success",
+            "calibration_running": False,
+            "is_calibrated": True,
+            "plane_z_cm": round(state.saved_plane_z, 2),
+            "tilt_deg": round(state.saved_tilt, 1)
+        })
 
     except Exception as e:
-        print(f"❌ [EXCEPCIÓN en /api/calibrate]: {e}")
         return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
     
 @app.post("/api/tool")
@@ -182,16 +134,30 @@ async def update_physics_config(cfg: PhysicsConfigModel):
     state.physics.restitution = float(cfg.restitution)
     return {"status": "success", "gravity": state.physics.gravity, "restitution": state.physics.restitution}
 
-@app.get("/api/debug/state", response_class=JSONResponse)
-async def debug_state():
-    return JSONResponse(content={
-        "state_memory_id": id(state),
-        "is_calibrated": getattr(state, "is_calibrated", False),
-        "saved_plane_z": getattr(state, "saved_plane_z", None),
-        "saved_tilt": getattr(state, "saved_tilt", None),
-        "saved_rvec_exists": getattr(state, "saved_rvec", None) is not None,
-        "saved_tvec_exists": getattr(state, "saved_tvec", None) is not None
-    })
+@app.get("/api/camera/state")
+async def get_state():
+    state.sync_camera_state()
+    pose_rvec = state.saved_rvec if state.is_calibrated else state.last_rvec
+    pose_tvec = state.saved_tvec if state.is_calibrated else state.last_tvec
+    state.camera["cam_pos_3d"] = (
+        MetricGeometry.compute_camera_pose_3d(pose_rvec, pose_tvec)
+        if pose_rvec is not None and pose_tvec is not None
+        else None
+    )
+    cam_data = state.camera.copy()
+    
+    if hasattr(cam_data["tvec"], "tolist"):
+        cam_data["tvec"] = cam_data["tvec"].tolist()
+    if hasattr(cam_data["rvec"], "tolist"):
+        cam_data["rvec"] = cam_data["rvec"].tolist()
+    if hasattr(cam_data["R_matrix"], "tolist"):
+        cam_data["R_matrix"] = cam_data["R_matrix"].tolist()
+
+    return {
+        "camera": cam_data,
+        "obstacle": state.obstacle,
+        "ball": state.ball
+    }
 
 @app.post("/api/physics/drop", response_class=JSONResponse)
 async def handle_physics_drop(click: ClickTarget):
@@ -223,12 +189,13 @@ async def update_projection(p: ProjectionUpdate):
     return {"status": "success", "mode": p.projection_mode, "side": p.camera_side}
 
 @app.post("/api/mode", response_class=JSONResponse)
-async def update_mode(mode_data: ModeUpdate):
+async def update_detection_mode(mode_data: ModeUpdate):
     new_mode = str(mode_data.mode).strip().upper()
     
     if new_mode in ["YOLO", "OTSU"]:
         # 🟢 SOLO cambia el modo de segmentación y resetea la selección/física
         state.detection_mode = new_mode
+        state.latest_otsu_frame = None
         state.locked_target = None
         state.active_tool = "DETECT"
         state.physics.reset()
@@ -264,6 +231,7 @@ async def update_config(config: ConfigUpdateModel):
     new_mode = str(config.mode).strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
+        state.latest_otsu_frame = None
         state.locked_target = None
         state.active_tool = "DETECT"
         state.physics.reset()
