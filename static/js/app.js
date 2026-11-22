@@ -3,7 +3,6 @@ let currentCameraSide = "FRONTAL";
 let currentActiveTool = "DETECT";
 let isObjectLocked = false;
 
-// 🟢 Variables globales con la calibración persistente
 window.globalCalibration = {
     focal: 800,
     size: 12.0,
@@ -13,7 +12,19 @@ window.globalCalibration = {
     isCalibrated: false
 };
 
-// 🟢 Renderizar los valores del estado global en la interfaz de Calibración
+window.MathJax = {
+    tex: {
+        inlineMath: [['$', '$'], ['\\(', '\\)']],
+        displayMath: [['$$', '$$'], ['\\[', '\\]']]
+    },
+    options: {
+        skipHtmlTags: ['script', 'noscript', 'style', 'textarea', 'pre']
+    },
+    svg: {
+        fontCache: 'global'
+    }
+};
+
 window.renderCalibrationUI = function() {
     const cal = window.globalCalibration;
     
@@ -32,38 +43,36 @@ window.renderCalibrationUI = function() {
     const sideElem = document.getElementById("savedSideVal");
     if (sideElem) sideElem.textContent = cal.side;
 
-    const cam3DElem = document.getElementById("savedCam3DVal");
-    if (cam3DElem) {
-        cam3DElem.textContent = `X:${cal.cam3D.x}, Y:${cal.cam3D.y}, Z:${cal.cam3D.z} cm`;
-    }
 };
 
 window.switchTool = function(toolName) {
     if (toolName === "PHYSICS" && !isObjectLocked) {
-        console.warn("[JS] No se puede activar Simulación Física sin un objeto bloqueado.");
+        console.warn("[JS] Not enable simulation of Physics without a locked object.");
         return;
     }
 
     currentActiveTool = toolName;
-    console.log("[JS] Cambiando Herramienta a:", toolName);
+    console.log("[JS] Changing tool to:", toolName);
 
     const btnDetect = document.getElementById("toolDetectBtn");
     const btnBall = document.getElementById("toolBallBtn");
-    const physicsPanel = document.getElementById("physicsPanel");
-
+    const simulationPanel = document.getElementById("simulationPanel");
+    const detectionPanel = document.getElementById("detectionPanel");
     if (toolName === "PHYSICS") {
         btnBall.classList.add("active");
         btnDetect.classList.remove("active");
-        if (physicsPanel) {
-            physicsPanel.classList.remove("hidden");
-            physicsPanel.style.display = "block";
+        if (simulationPanel) {
+            simulationPanel.classList.remove("hidden");
+            detectionPanel.classList.add("hidden");
+            simulationPanel.style.display = "block";
         }
     } else {
         btnDetect.classList.add("active");
         btnBall.classList.remove("active");
-        if (physicsPanel) {
-            physicsPanel.classList.add("hidden");
-            physicsPanel.style.display = "none";
+        if (simulationPanel) {
+            simulationPanel.classList.add("hidden");
+            detectionPanel.classList.remove("hidden");
+            simulationPanel.style.display = "none";
         }
     }
 
@@ -392,6 +401,47 @@ window.updateTelemetry = function() {
             return false;
         });
 };
+
+/**
+ * Application Frontend SYS840 - Synchronisation en temps réel et télémétrie.
+ * Lit les structures 'camera', 'obstacle' et 'ball' retournées par /api/state.
+ */
+
+setInterval(updateTelemetryTable, 2000);
+
+async function updateTelemetryTable() {
+    try {
+        const response = await fetch('/api/camera/state');
+        const data = await response.json();
+
+        const cam = data.camera;
+        const obj = data.obstacle;
+        const ball = data.ball;
+
+        // 1. Colonne 1 : Modèle Sténopé & PnP (camera)
+        document.getElementById('pnpStatus').innerText = cam.status;
+        document.getElementById('camZ').innerText = cam.z_depth.toFixed(2);
+        document.getElementById('camFocal').innerText = `(${cam.fx.toFixed(1)}, ${cam.fy.toFixed(1)})`;
+        document.getElementById('camTvec').innerText = `(${cam.tvec[0].toFixed(1)}, ${cam.tvec[1].toFixed(1)}, ${cam.tvec[2].toFixed(1)})`;
+        document.getElementById('camRvec').innerText = `(${cam.rvec[0].toFixed(2)}, ${cam.rvec[1].toFixed(2)}, ${cam.rvec[2].toFixed(2)})`;
+
+        // 2. Colonne 2 : Binarisation & Contours (obstacle)
+        document.getElementById('objId').innerText = `#${obj.selected_id}`;
+        document.getElementById('objUV').innerText = `(${obj.center_uv[0]}, ${obj.center_uv[1]})`;
+        document.getElementById('objArea').innerText = obj.area_px.toFixed(0);
+        document.getElementById('objNormal').innerText = `(${obj.normal_vec[0].toFixed(3)}, ${obj.normal_vec[1].toFixed(3)})`;
+        document.getElementById('objMode').innerText = obj.detection_mode;
+
+        // 3. Colonne 3 : Simulation Corps Rigide (ball)
+        document.getElementById('ballState').innerText = ball.is_moving ? "En Vol (Euler)" : "Repos / Impact";
+        document.getElementById('ballPos').innerText = `(${ball.pos_3d[0].toFixed(1)}, ${ball.pos_3d[1].toFixed(1)}, ${ball.pos_3d[2].toFixed(1)})`;
+        document.getElementById('ballVel').innerText = `(${ball.vel_3d[0].toFixed(1)}, ${ball.vel_3d[1].toFixed(1)}, ${ball.vel_3d[2].toFixed(1)})`;
+        document.getElementById('ballMaterial').innerText = `${ball.material} (e=${ball.e_restitution}, μ=${ball.mu_friction})`;
+
+    } catch (error) {
+        console.error("[SYS840] Erreur lors de la mise à jour télémétrique :", error);
+    }
+}
 
 document.addEventListener("DOMContentLoaded", () => {
     fetch("/api/tool", {
