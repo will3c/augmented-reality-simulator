@@ -1,10 +1,12 @@
+from typing import Optional
+
 import cv2
 import numpy as np
 from fastapi import FastAPI, Request
 from fastapi.responses import StreamingResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from src.state import state, ToolUpdate, ClickTarget
 from src.stream import generate_frames, generate_otsu_frames
@@ -34,6 +36,7 @@ class PhysicsConfigModel(BaseModel):
 class BallDropModel(BaseModel):
     x_ratio: float
     y_ratio: float
+    height_cm: Optional[float] = Field(default=None, ge=0.0, le=500.0)
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
@@ -58,6 +61,9 @@ async def calibrate_camera():
             state.calibration_running = True
             state.saved_rvec = None
             state.saved_tvec = None
+            state.saved_camera_matrix = None
+            state.saved_dist_coeffs = None
+            state.saved_marker_size = None
             state.saved_plane_z = None
             state.saved_tilt = 0.0
             state.saved_camera_side = "FRONTAL"
@@ -87,13 +93,21 @@ async def calibrate_camera():
 
         state.saved_rvec = state.last_rvec.copy()
         state.saved_tvec = state.last_tvec.copy()
+        state.saved_camera_matrix = state.estimator.cam_matrix.copy()
+        state.saved_dist_coeffs = state.estimator.dist_coeffs.copy()
+        state.saved_marker_size = float(state.estimator.marker_size)
         raw_z = state.last_valid_depth_z
         if raw_z is None:
             raw_z = float(state.saved_tvec.reshape(-1)[2])
         raw_z = float(raw_z)
         state.saved_plane_z = raw_z * 100.0 if raw_z < 10.0 else raw_z
-        state.saved_tilt = float(MetricGeometry.compute_tilt_angle(state.saved_rvec))
         state.saved_camera_side = MetricGeometry.detect_camera_side_auto(state.saved_rvec)
+        state.saved_tilt = float(
+            MetricGeometry.compute_camera_tilt_from_table(
+                state.saved_rvec,
+                state.saved_camera_side,
+            )
+        )
         state.camera_side = state.saved_camera_side
         state.sync_camera_state()
         state.is_calibrated = True
@@ -160,7 +174,7 @@ async def get_state():
     }
 
 @app.post("/api/physics/drop", response_class=JSONResponse)
-async def handle_physics_drop(click: ClickTarget):
+async def handle_physics_drop(click: BallDropModel):
     try:
         h_frame, w_frame = state.last_frame_shape
         if h_frame == 0 or w_frame == 0:
@@ -173,7 +187,12 @@ async def handle_physics_drop(click: ClickTarget):
             state.physics.spawn_ball(u, v, state)
             return {"status": "success", "spawn_u": u, "spawn_v": v, "camera_side": state.camera_side, "projection_method": state.projection_method}
         elif state.active_tool == "PHYSICS" and state.projection_method == "3D":
-            state.physics.spawn_ball(u, v, state)
+            state.physics.spawn_ball(
+                u,
+                v,
+                state,
+                ball_height_cm=click.height_cm,
+            )
             return {"status": "success", "spawn_u": u, "spawn_v": v, "camera_side": state.camera_side, "projection_method": state.projection_method}
         else:
             return {"status": "error", "message": "La herramienta activa no es PHYSICS o el método de proyección no es válido."}        
@@ -294,22 +313,79 @@ async def handle_select(click: ClickTarget):
         label_parts = raw_label.split()
         name = label_parts[0] if len(label_parts) > 0 else "Object"
 
+        reference_rvec = state.saved_rvec if state.is_calibrated else state.last_rvec
+        reference_tvec = state.saved_tvec if state.is_calibrated else state.last_tvec
+        camera_side = (
+            state.saved_camera_side
+            if state.is_calibrated
+            else MetricGeometry.detect_camera_side_auto(reference_rvec)
+        )
+        reference_camera_matrix = (
+            state.saved_camera_matrix
+            if state.is_calibrated and state.saved_camera_matrix is not None
+            else state.estimator.cam_matrix
+        )
+        tilt_angle_deg = (
+            state.saved_tilt
+            if state.is_calibrated
+            else MetricGeometry.compute_camera_tilt_from_table(reference_rvec, camera_side)
+        )
+        plane_contour_cm = None
+        center_plane_cm = None
+        center_camera_cm = None
+        object_depth_cm = None
+        object_distance_cm = None
         w_val, h_val = 0.0, 0.0
         unit = "px"
-        tilt_angle_deg = MetricGeometry.compute_tilt_angle(state.last_rvec)
 
-        if state.last_rvec is not None and state.last_tvec is not None:
+        if reference_rvec is not None and reference_tvec is not None:
             w_cm, h_cm = MetricGeometry.measure_object_on_plane(
-                found_obs["contour"], state.last_rvec, state.last_tvec, state.estimator.cam_matrix
+                found_obs["contour"],
+                reference_rvec,
+                reference_tvec,
+                reference_camera_matrix,
             )
             w_val = to_scalar(w_cm)
             h_val = to_scalar(h_cm)
             unit = "cm"
+            plane_contour = MetricGeometry.project_pixels_to_plane_cm(
+                found_obs["contour"],
+                reference_rvec,
+                reference_tvec,
+                reference_camera_matrix,
+            )
+            center_plane = MetricGeometry.project_pixels_to_plane_cm(
+                [[cx, cy]],
+                reference_rvec,
+                reference_tvec,
+                reference_camera_matrix,
+            )
+            if plane_contour is not None:
+                plane_contour_cm = plane_contour.tolist()
+            if center_plane is not None:
+                center_camera = MetricGeometry.plane_points_to_camera_cm(
+                    center_plane,
+                    reference_rvec,
+                    reference_tvec,
+                )
+                if center_camera is not None:
+                    center_plane_cm = center_plane[0].tolist()
+                    center_camera_cm = center_camera[0].tolist()
+                    object_depth_cm = float(center_camera[0][2])
+                    object_distance_cm = float(np.linalg.norm(center_camera[0]))
         else:
             w_val = float(bw)
             h_val = float(bh)
 
-        z_plane_cm = round(to_scalar(state.last_valid_depth_z) * 100.0, 1) if state.last_valid_depth_z else None
+        if state.is_calibrated:
+            z_plane_cm = state.saved_plane_z
+        else:
+            raw_depth = state.last_valid_depth_z
+            z_plane_cm = (
+                round(to_scalar(raw_depth) * 100.0, 1)
+                if raw_depth is not None and to_scalar(raw_depth) < 10.0
+                else to_scalar(raw_depth)
+            )
 
         proj_mode = state.telemetry.get("projection_mode", "2D")
         cam_side = state.telemetry.get("camera_side", "FRONTAL")
@@ -337,7 +413,12 @@ async def handle_select(click: ClickTarget):
             "h_cm": h_val,
             "unit": unit,
             "z_plane_cm": z_plane_cm,
-            "tilt_angle_deg": tilt_angle_deg
+            "tilt_angle_deg": tilt_angle_deg,
+            "position_table_cm": center_plane_cm,
+            "position_camera_cm": center_camera_cm,
+            "depth_cm": object_depth_cm,
+            "distance_cm": object_distance_cm,
+            "contour_plane_cm": plane_contour_cm,
         }
         state.telemetry["locked"] = True
         state.telemetry["target"] = state.locked_target
@@ -353,7 +434,11 @@ async def handle_select(click: ClickTarget):
                 "h_cm": h_val,
                 "unit": unit,
                 "z_plane_cm": z_plane_cm,
-                "tilt_angle_deg": tilt_angle_deg
+                "tilt_angle_deg": tilt_angle_deg,
+                "position_table_cm": center_plane_cm,
+                "position_camera_cm": center_camera_cm,
+                "depth_cm": object_depth_cm,
+                "distance_cm": object_distance_cm,
             },
             "comparison": comp_dims
         }
