@@ -322,7 +322,9 @@ window.resetSelectionUI = function() {
     document.getElementById("targetWidthVal").textContent = "-- cm";
     document.getElementById("targetHeightVal").textContent = "-- cm";
     document.getElementById("targetDepthVal").textContent = "-- cm";
+    document.getElementById("targetDistanceVal").textContent = "-- cm";
     document.getElementById("targetAngleVal").textContent = "--°";
+    document.getElementById("ballHeightInput").value = "15";
 
     document.getElementById("compWVal").textContent = "--";
     document.getElementById("compHVal").textContent = "--";
@@ -362,10 +364,16 @@ window.onVideoClick = function(evt) {
 
     if (currentActiveTool === "PHYSICS") {
         // Lancement interactif de la balle en mode physique.
+        const heightInput = document.getElementById("ballHeightInput");
+        const heightCm = heightInput.value.trim() === "" ? null : Number(heightInput.value);
         fetch("/api/physics/drop", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ x_ratio: x_ratio, y_ratio: y_ratio })
+            body: JSON.stringify({
+                x_ratio: x_ratio,
+                y_ratio: y_ratio,
+                height_cm: heightCm !== null && Number.isFinite(heightCm) ? heightCm : null
+            })
         });
     } else {
         // Sélection d’un objet en mode détection.
@@ -395,7 +403,18 @@ window.onVideoClick = function(evt) {
                 document.getElementById("targetNameVal").textContent = data.target.name || "Objet";
                 document.getElementById("targetWidthVal").textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
                 document.getElementById("targetHeightVal").textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
-                document.getElementById("targetDepthVal").textContent = data.target.z_plane_cm ? `${data.target.z_plane_cm} cm` : "-- cm";
+                const ballHeightInput = document.getElementById("ballHeightInput");
+                const estimatedObjectHeight = Number(data.target.h_cm);
+                ballHeightInput.value =
+                    data.target.unit === "cm" && Number.isFinite(estimatedObjectHeight) && estimatedObjectHeight > 0
+                        ? estimatedObjectHeight.toFixed(1)
+                        : "15";
+                const targetDepth = data.target.depth_cm;
+                const targetDistance = data.target.distance_cm;
+                document.getElementById("targetDepthVal").textContent =
+                    targetDepth != null ? `${Number(targetDepth).toFixed(1)} cm` : "-- cm";
+                document.getElementById("targetDistanceVal").textContent =
+                    targetDistance != null ? `${Number(targetDistance).toFixed(1)} cm` : "-- cm";
                 
                 // Récupère l’angle depuis la cible ou la réponse principale.
                 const tiltVal = data.target.tilt_angle_deg ?? data.tilt_angle_deg ?? 0.0;
