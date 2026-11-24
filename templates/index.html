@@ -69,7 +69,7 @@
                             <td><strong>Taille du marqueur :</strong></td>
                             <td><span id="camMarkerSize" title="Taille physique du marqueur ArUco configurée pour l’estimation de pose, en centimètres.">12.0 cm</span></td>
                             <td><strong>Inclinaison :</strong></td>
-                            <td><span id="camTilt" title="Calculée depuis r : R = Rodrigues(r), puis θ = arccos(|R[2,2]|), converti en degrés.">0,0°</span></td>
+                            <td><span id="camTilt" title="En supposant la table horizontale, n = R[:,2] est la normale du plan ArUco et v l’axe vertical estimé de la caméra. L’angle caméra-table est θ = arccos(|n·v|).">0,0°</span></td>
                         </tr>
                         <tr>
                             <td><strong>Orientation de la caméra :</strong></td>
@@ -209,7 +209,7 @@
                         <h4 id="calibrationStateTitle">📌 Valeurs de calibration</h4>
                         <div class="telemetry-row"><span>Focale :</span> <strong id="savedFocalVal">800 px</strong></div>
                         <div class="telemetry-row"><span>Marqueur :</span> <strong id="savedSizeVal">12,0 cm</strong></div>
-                        <div class="telemetry-row"><span>Inclinaison (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
+                        <div class="telemetry-row"><span>Inclinaison caméra (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
                         <div class="telemetry-row"><span>Orientation :</span> <strong id="savedSideVal">FRONTALE</strong></div>
                     </div>
 
@@ -255,11 +255,15 @@
                             <strong id="targetHeightVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Profondeur (Z ArUco) :</span>
+                            <span>Profondeur axiale de l’objet (Z caméra) :</span>
                             <strong id="targetDepthVal">-- cm</strong>
                         </div>
+                        <div class="telemetry-row">
+                            <span>Distance caméra–objet :</span>
+                            <strong id="targetDistanceVal">-- cm</strong>
+                        </div>
                         <div class="telemetry-row highlight-row">
-                            <span>Angle d’inclinaison (θ) :</span>
+                            <span>Inclinaison caméra (θ) :</span>
                             <strong id="targetAngleVal">--°</strong>
                         </div>
                     </div>
@@ -273,18 +277,6 @@
                     <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Mode 3D (ArUco)</button>
                 </div>
 
-                <div id="panel3DControls" class="projection-subpanel hidden">
-                    <div class="telemetry-block">
-                        <div class="telemetry-row">
-                            <span>Position de la caméra (X, Y, Z) :</span>
-                            <strong id="camPos3DVal">-- cm</strong>
-                        </div>
-                        <div class="telemetry-row">
-                            <span>Profondeur du plan Z :</span>
-                            <strong id="planeZ3DVal">-- cm</strong>
-                        </div>
-                    </div>
-                </div>
 
                 <div id="physicsPanel" class="card highlight-card-orange">
                     <h3>⚽ 3. Simulation physique de la balle</h3>
@@ -292,6 +284,11 @@
                         Cliquez sur une zone de la vidéo pour lancer la balle et la faire rebondir contre l’objet verrouillé.
                     </p>
                     
+                    <div class="form-group">
+                        <label for="ballHeightInput">Hauteur initiale de la balle au-dessus de la table (cm) :</label>
+                        <input type="number" id="ballHeightInput" value="15" min="0" max="500" step="0.5"
+                               title="Par défaut, utilise la dimension H estimée de l’objet verrouillé. Cette estimation est une approximation de sa hauteur réelle.">
+                    </div>
                     <div class="form-group">
                         <label for="gravityInput">Gravité (g px/s²) :</label>
                         <input type="number" id="gravityInput" value="980" step="50" onchange="updatePhysicsParams()">
