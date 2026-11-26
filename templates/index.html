@@ -9,21 +9,21 @@
 <body>
     <div class="app-container">      
         <!-- ================================================================= -->
-        <!-- SECTION 1 : VISUALISATION VIDÉO                                   -->
+        <!-- SECTION 1: VIDEO DISPLAY                                          -->
         <!-- ================================================================= -->
         <div class="viewport-section">
             <header class="main-header">
                 <h2>SYS840 : Simulateur de réalité augmentée métrique</h2>
-                <!-- Indicateur dynamique de l'état du calibrage (mis à jour par JavaScript) -->
+                <!-- Dynamic calibration status indicator, updated by JavaScript. -->
                 <span class="badge" id="systemStatus">Calibration requise</span>
             </header>
-            <!-- Conteneur du flux vidéo en temps réel -->
+            <!-- Real-time video stream container. -->
             <div class="video-container">
                 <img id="videoFeed" src="/video_feed" alt="Flux vidéo en direct" onclick="onVideoClick(event)">
             </div>
         </div>
         <!-- ================================================================= -->
-        <!-- SECTION 2 : PANNEAU DE TÉLÉMÉTRIE ET DIAGNOSTIC SYS840           -->
+        <!-- SECTION 2: SYS840 TELEMETRY AND DIAGNOSTICS PANEL                 -->
         <!-- ================================================================= -->         
         <section class="telemetry-panel-bottom">
 
@@ -183,13 +183,13 @@
             </div>
         </section>          
         <!-- ================================================================= -->
-        <!-- SECTION 3 : PANNEAU DE CONFIGURATION ET SÉLECTEUR DE MODE           -->
+        <!-- SECTION 3: CONFIGURATION PANEL AND MODE SELECTOR                  -->
         <!-- ================================================================= -->
         <aside class="control-panel">
             <header class="panel-header">
                 <h3>⚙️ Panneau de configuration</h3>
             </header>
-            <!-- Barre de sélection des modes d’interaction (phases du système) -->
+            <!-- Interaction mode selector. -->
             <div class="tool-selector-bar">
                 <button type="button" id="toolDetectBtn" class="tool-btn disabled" disabled onclick="switchTool('DETECT')">🎯 1. Détection et inspection</button>
                 <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled onclick="switchTool('PHYSICS')">⚽ 2. Simulation physique (balle)</button>
@@ -224,7 +224,7 @@
                         <label for="arucoAxesVisibleInput">
                             <input type="checkbox" id="arucoAxesVisibleInput" checked
                                    onchange="updateOverlayVisibility('aruco_axes', this.checked)">
-                            Afficher les axes ArUco en l'image
+                            Afficher les axes ArUco dans l’image
                         </label>
                     </div>
 
@@ -248,7 +248,7 @@
                             <option value="OTSU">Seuil d’Otsu (traitement classique)</option>
                         </select>
                     </div>                    
-                    <!-- Conteneur d'Aperçu du Masque Binaire Otsu (Affiché uniquement en mode OTSU) -->
+                    <!-- Otsu binary mask preview, shown only in OTSU mode. -->
                     <div id="otsuPreviewContainer" class="otsu-preview-box" style="display: none;">
                         <p class="preview-label">📷 Masque binaire en direct (Otsu, $\sigma_B^2$)</p>
                         <div class="preview-img-wrapper">
@@ -422,7 +422,7 @@
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=29"></script>
+    <script src="/static/js/app.js?v=30"></script>
     <script type="text/javascript" id="MathJax-script" async
     src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
 </script>
