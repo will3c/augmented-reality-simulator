@@ -37,15 +37,25 @@ class ProjectionUpdate(BaseModel):
 class PhysicsConfigModel(BaseModel):
     gravity: float = 980.0
     restitution: float = 0.88
+    initial_speed_cm_s: Optional[float] = Field(
+        default=None, ge=0.0, le=500.0
+    )
+    launch_angle_deg: Optional[float] = Field(
+        default=None, ge=-180.0, le=180.0
+    )
 
 class BallMaterialModel(BaseModel):
-    material: Literal["rubber", "billiard", "putty"]
+    material: Literal["rubber", "billiard", "putty", "striped", "dotted"]
 
 class BallRoughnessModel(BaseModel):
     roughness: float = Field(ge=0.0, le=1.0)
 
 class PrismVisibilityModel(BaseModel):
     visible: bool
+
+class OverlayVisibilityModel(BaseModel):
+    selected_object: Optional[bool] = None
+    aruco_axes: Optional[bool] = None
 
 class BallDropModel(BaseModel):
     x_ratio: float
@@ -54,6 +64,20 @@ class BallDropModel(BaseModel):
     object_height_cm: Optional[float] = Field(default=None, ge=0.0, le=500.0)
     object_width_cm: Optional[float] = Field(default=None, gt=0.0, le=500.0)
     object_depth_cm: Optional[float] = Field(default=None, gt=0.0, le=500.0)
+    initial_speed_cm_s: Optional[float] = Field(
+        default=None, ge=0.0, le=500.0
+    )
+    launch_angle_deg: Optional[float] = Field(
+        default=None, ge=-180.0, le=180.0
+    )
+
+class PhysicsLaunchSettingsModel(BaseModel):
+    initial_speed_cm_s: Optional[float] = Field(
+        default=None, ge=0.0, le=500.0
+    )
+    launch_angle_deg: Optional[float] = Field(
+        default=None, ge=-180.0, le=180.0
+    )
 
 class ObjectHeightUpdateModel(BaseModel):
     height_cm: float = Field(ge=0.0, le=500.0)
@@ -139,6 +163,7 @@ async def calibrate_camera():
             state.telemetry["target"] = None
             state.telemetry["tool"] = "DETECT"
             state.telemetry["physics_active"] = False
+            state.last_spawn_coords = None
             state.telemetry["camera_side"] = "FRONTAL"
             state.sync_camera_state()
             return JSONResponse(content={
@@ -190,7 +215,14 @@ async def calibrate_camera():
         })
 
     except Exception as e:
-        return JSONResponse(status_code=500, content={"status": "error", "message": str(e)})
+        print(f"[Erreur de calibrage] {e}")
+        return JSONResponse(
+            status_code=500,
+            content={
+                "status": "error",
+                "message": "Une erreur est survenue pendant le calibrage de la caméra.",
+            },
+        )
     
 @app.post("/api/tool")
 async def update_tool(t: ToolUpdate):
@@ -235,8 +267,18 @@ async def update_physics_config(cfg: PhysicsConfigModel):
         )
     state.physics.gravity = float(cfg.gravity)
     state.physics.restitution = float(cfg.restitution)
+    if cfg.initial_speed_cm_s is not None:
+        state.physics.initial_speed_cm_s = float(cfg.initial_speed_cm_s)
+    if cfg.launch_angle_deg is not None:
+        state.physics.launch_angle_deg = float(cfg.launch_angle_deg)
     state.ball["e_restitution"] = state.physics.restitution
-    return {"status": "success", "gravity": state.physics.gravity, "restitution": state.physics.restitution}
+    return {
+        "status": "success",
+        "gravity": state.physics.gravity,
+        "restitution": state.physics.restitution,
+        "initial_speed_cm_s": state.physics.initial_speed_cm_s,
+        "launch_angle_deg": state.physics.launch_angle_deg,
+    }
 
 @app.post("/api/physics/material")
 async def update_ball_material(update: BallMaterialModel):
@@ -394,11 +436,63 @@ async def get_state():
     if hasattr(cam_data["R_matrix"], "tolist"):
         cam_data["R_matrix"] = cam_data["R_matrix"].tolist()
 
+    target = state.locked_target
+    target_metrics = None
+    if target is not None:
+        target_height_cm = target.get("height_cm")
+        if target_height_cm is None and target.get("unit") == "cm":
+            target_height_cm = target.get("h_cm")
+        target_metrics = {
+            "unit": target.get("unit"),
+            "w_cm": target.get("w_cm"),
+            "h_cm": target.get("h_cm"),
+            "position_table_cm": target.get("position_table_cm"),
+            "position_camera_cm": target.get("position_camera_cm"),
+            "depth_cm": target.get("depth_cm"),
+            "base_width_cm": target.get("base_width_cm"),
+            "base_depth_cm": target.get("base_depth_cm"),
+            "height_cm": target_height_cm,
+        }
+
     return {
         "camera": cam_data,
         "obstacle": state.obstacle,
         "ball": state.ball,
-        "prism": {"visible": state.physics.engine_3d.show_prism},
+        "target": target_metrics,
+        "projection_mode": state.projection_method,
+        "prism": {
+            "visible": state.physics.engine_3d.show_prism,
+            "height_cm": state.physics.engine_3d.object_height_cm,
+        },
+        "physics": {
+            "spawn_available": state.last_spawn_coords is not None,
+            "initial_speed_cm_s": state.physics.initial_speed_cm_s,
+            "launch_angle_deg": state.physics.launch_angle_deg,
+        },
+        "overlays": {
+            "selected_object": state.show_selected_object_overlay,
+            "aruco_axes": state.show_aruco_axes,
+        },
+    }
+
+@app.post("/api/overlay-visibility")
+async def update_overlay_visibility(update: OverlayVisibilityModel):
+    if update.selected_object is None and update.aruco_axes is None:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "status": "error",
+                "message": "Indiquez au moins un contrôle de visibilidad.",
+            },
+        )
+    if update.selected_object is not None:
+        state.show_selected_object_overlay = update.selected_object
+    if update.aruco_axes is not None:
+        state.show_aruco_axes = update.aruco_axes
+    return {
+        "status": "success",
+        "selected_object": state.show_selected_object_overlay,
+        "aruco_axes": state.show_aruco_axes,
     }
 
 @app.post("/api/physics/drop", response_class=JSONResponse)
@@ -418,9 +512,18 @@ async def handle_physics_drop(click: BallDropModel):
 
         u = float(click.x_ratio * w_frame)
         v = float(click.y_ratio * h_frame)
+        if click.initial_speed_cm_s is not None:
+            state.physics.initial_speed_cm_s = float(click.initial_speed_cm_s)
+        if click.launch_angle_deg is not None:
+            state.physics.launch_angle_deg = float(click.launch_angle_deg)
 
         if state.active_tool == "PHYSICS" and state.projection_method == "2D":
             state.physics.spawn_ball(u, v, state)
+            state.last_spawn_coords = {
+                "x_ratio": click.x_ratio,
+                "y_ratio": click.y_ratio,
+                "depth_cm": None,
+            }
             return {"status": "success", "spawn_u": u, "spawn_v": v, "camera_side": state.camera_side, "projection_method": state.projection_method}
         elif state.active_tool == "PHYSICS" and state.projection_method == "3D":
             if (
@@ -458,6 +561,11 @@ async def handle_physics_drop(click: BallDropModel):
                 state,
                 camera_depth_cm=click.depth_cm,
             )
+            state.last_spawn_coords = {
+                "x_ratio": click.x_ratio,
+                "y_ratio": click.y_ratio,
+                "depth_cm": click.depth_cm,
+            }
             return {
                 "status": "success",
                 "spawn_u": u,
@@ -478,6 +586,43 @@ async def handle_physics_drop(click: BallDropModel):
     except Exception as e:
         print(f"[Physics Drop Error] {e}")
         return JSONResponse(status_code=500, content={"status": "error", "message": "Une erreur est survenue pendant le lancement de la simulation."})
+
+@app.post("/api/physics/reset", response_class=JSONResponse)
+async def reset_physics_ball(settings: PhysicsLaunchSettingsModel = None):
+    if not state.is_calibrated:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "status": "error",
+                "message": "Terminez la calibration avant de réinitialiser la simulation.",
+            },
+        )
+    if state.active_tool != "PHYSICS" or state.last_spawn_coords is None:
+        return JSONResponse(
+            status_code=409,
+            content={
+                "status": "error",
+                "message": "Lancez la balle une première fois avant de la réinitialiser.",
+            },
+        )
+
+    last_spawn = state.last_spawn_coords
+    if settings is not None:
+        if settings.initial_speed_cm_s is not None:
+            state.physics.initial_speed_cm_s = float(
+                settings.initial_speed_cm_s
+            )
+        if settings.launch_angle_deg is not None:
+            state.physics.launch_angle_deg = float(settings.launch_angle_deg)
+    return await handle_physics_drop(
+        BallDropModel(
+            x_ratio=last_spawn["x_ratio"],
+            y_ratio=last_spawn["y_ratio"],
+            depth_cm=last_spawn.get("depth_cm"),
+            initial_speed_cm_s=state.physics.initial_speed_cm_s,
+            launch_angle_deg=state.physics.launch_angle_deg,
+        )
+    )
     
 @app.post("/api/projection")
 async def update_projection(p: ProjectionUpdate):
@@ -527,6 +672,7 @@ async def update_detection_mode(mode_data: ModeUpdate):
         state.locked_target = None
         state.active_tool = "DETECT"
         state.physics.reset()
+        state.last_spawn_coords = None
         
         # Sincronizar telemetría sin tocar la calibración (focal / size)
         state.telemetry["locked"] = False
@@ -563,6 +709,7 @@ async def update_config(config: ConfigUpdateModel):
         state.locked_target = None
         state.active_tool = "DETECT"
         state.physics.reset()
+        state.last_spawn_coords = None
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
 
@@ -631,9 +778,7 @@ async def handle_select(click: ClickTarget):
         cx = int(centroid[0]) if isinstance(centroid, (tuple, list, np.ndarray)) else bx
         cy = int(centroid[1]) if isinstance(centroid, (tuple, list, np.ndarray)) else by
         
-        raw_label = str(found_obs.get("label", "Obstacle"))
-        label_parts = raw_label.split()
-        name = label_parts[0] if len(label_parts) > 0 else "Objet"
+        name = str(found_obs.get("label", "Objet détecté"))
 
         reference_rvec = state.saved_rvec if state.is_calibrated else state.last_rvec
         reference_tvec = state.saved_tvec if state.is_calibrated else state.last_tvec
@@ -796,6 +941,7 @@ async def unlock_target():
     state.locked_target = None
     state.active_tool = "DETECT"
     state.physics.reset()
+    state.last_spawn_coords = None
     state.telemetry["locked"] = False
     state.telemetry["target"] = None
     state.telemetry["tool"] = "DETECT"
