@@ -9,18 +9,18 @@ class PhysicsEngine2D:
         self.plane_z_cm = 80.0
         self.radius_px = 15.0
         self.active = False
-        self.pos = np.array([320.0, 40.0], dtype=np.float32)   # Coordenadas (u, v) en px
-        self.vel = np.array([0.0, 0.0], dtype=np.float32)     # Velocidad en pantalla (vu, vv)
+        self.pos = np.array([320.0, 40.0], dtype=np.float32)   # Screen coordinates (u, v) in pixels.
+        self.vel = np.array([0.0, 0.0], dtype=np.float32)     # Screen velocity (vu, vv).
         
-        # Parámetros para vistas cénitales (TOP/BOTTOM)
-        self.depth_z = 0.0          # Profundidad virtual Z (0 = nivel cámara)
-        self.vel_z = 0.0            # Velocidad en profundidad
-        self.base_radius = 20.0     # Radio base al lanzarse
-        self.current_radius = 20.0  # Radio dinámico según la escala de profundidad
+        # Parameters for top-down views (TOP/BOTTOM).
+        self.depth_z = 0.0          # Virtual depth Z (0 = camera level).
+        self.vel_z = 0.0            # Depth velocity.
+        self.base_radius = 20.0     # Initial radius.
+        self.current_radius = 20.0  # Radius scaled by depth.
 
-        self.gravity = 980.0        # Gravedad
+        self.gravity = 980.0        # Gravity.
         self.pixels_per_cm = 1.0
-        self.restitution = 0.88     # Coeficiente de rebote (0.0 a 1.0)
+        self.restitution = 0.88     # Coefficient of restitution (0.0 to 1.0).
         self.friction = 0.96
 
     def spawn_ball(
@@ -31,11 +31,11 @@ class PhysicsEngine2D:
         initial_speed_cm_s=0.0,
         launch_angle_deg=0.0,
     ):
-        """Inicializa la pelota guardando también la profundidad del plano calibrado."""
+        """Initialize the ball and save the calibrated plane depth."""
         self.pos = np.array([float(u), float(v)], dtype=np.float32)
         camera_side = getattr(state, "camera_side", "FRONTAL") if state is not None else "FRONTAL"
 
-        # 🟢 Extraer la profundidad calibrada si se pasa el objeto state
+        # Get the calibrated depth when a state object is provided.
         if state is not None:
             is_calibrated = getattr(state, "is_calibrated", False)
             if is_calibrated:
@@ -79,67 +79,67 @@ class PhysicsEngine2D:
             self._update_side_view(dt, locked_target, frame_shape)
 
     def _update_side_view(self, dt, locked_target, frame_shape):
-        # 1. Aplicar Gravedad vertical (Y) e integrar movimiento
+        # 1. Apply vertical gravity (Y) and integrate motion.
         g_y = self.gravity
         self.vel[1] += g_y * dt
         self.pos += self.vel * dt
 
         h_frame, w_frame = frame_shape if len(frame_shape) == 2 else (480, 640)
 
-        # 2. Rebote contra el suelo del frame (borde inferior)
+        # 2. Bounce against the bottom edge of the frame.
         if self.pos[1] >= h_frame - self.radius_px:
             self.pos[1] = h_frame - self.radius_px
             self.vel[1] *= -self.restitution
-            self.vel[0] *= 0.9   # Fricción lateral
+            self.vel[0] *= 0.9   # Lateral friction.
 
-        # 3. 🟢 COLISIÓN CON EL CONTORNO REAL DEL OBJETO (LOCKED_TARGET)
+        # 3. Collide with the selected object's actual contour.
         if locked_target is not None and "contour" in locked_target:
             contour = locked_target["contour"]
             if contour is not None and len(contour) > 0:
                 u, v = float(self.pos[0]), float(self.pos[1])
                 
-                # Distancia firmada al contorno (> 0 adentro, < 0 afuera)
+                # Signed distance to the contour (> 0 inside, < 0 outside).
                 dist = cv2.pointPolygonTest(contour, (u, v), measureDist=True)
                 
-                # Si el borde toca el radio de la pelota
+                # Check whether the edge touches the ball radius.
                 if dist >= -self.radius_px:
                     normal = self._get_contour_normal(contour, u, v, is_inside=dist > 0)
                     
-                    # Desplazar fuera del objeto para evitar que se enganche
+                    # Move the ball outside the object to prevent it from sticking.
                     overlap = self.radius_px + dist
                     self.pos += normal * max(1.0, overlap)
                     
-                    # Reflejar velocidad (Ecuación de rebote elástico)
+                    # Reflect velocity using the elastic collision equation.
                     dot = np.dot(self.vel, normal)
-                    if dot < 0:  # Solo si se mueve hacia el objeto
+                    if dot < 0:  # Only when moving toward the object.
                         self.vel = self.vel - (1.0 + self.restitution) * dot * normal
 
     def _update_top_down_view(self, dt, locked_target, frame_shape):
-        """Simulación para vistas cénitales (gravedad hacia el plano Z)."""
-        # La gravedad incrementa la velocidad de profundidad Z
+        """Simulate top-down views with gravity along the Z plane."""
+        # Gravity increases the depth velocity along Z.
         self.vel_z += (self.gravity * 0.5) * dt
         self.depth_z += self.vel_z * dt
 
-        max_depth = 250.0  # Límite virtual del plano de la mesa
+        max_depth = 250.0  # Virtual limit of the table plane.
         target_z_surface = max_depth
 
-        # Determinar si la posición (u,v) coincide con el objeto para hacerla rebotar más arriba
+        # Check whether (u, v) overlaps the object so the ball bounces higher.
         if locked_target and "bbox" in locked_target:
             bbox = locked_target["bbox"]
             if len(bbox) >= 4:
                 bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
                 u, v = self.pos[0], self.pos[1]
                 if bx <= u <= (bx + bw) and by <= v <= (by + bh):
-                    target_z_surface = max_depth * 0.5  # La pelota choca con la cara superior
+                    target_z_surface = max_depth * 0.5  # The ball collides with the top face.
 
-        # Rebote contra el plano o la superficie del objeto
+        # Bounce against the plane or the object's surface.
         if self.depth_z >= target_z_surface:
             self.depth_z = target_z_surface
             self.vel_z = -self.vel_z * self.restitution
             if abs(self.vel_z) < 10.0:
                 self.vel_z = 0.0
 
-        # Simulación del efecto de perspectiva disminuyendo el radio visual
+        # Simulate perspective by reducing the visual radius.
         scale = max(0.35, 1.0 - (self.depth_z / (max_depth * 1.4)))
         self.current_radius = self.base_radius * scale
 

@@ -7,15 +7,12 @@ class SettingsPanel:
         self.focal_str = default_focal
         self.size_str = default_size
         self.active_field = None
-        # Modes: 'OTSU_GLOBAL', 'YOLO_OTSU', 'YOLO_SEG'
+        # Modes: 'OTSU_GLOBAL', 'YOLO_OTSU', 'YOLO_SEG'.
         self.detection_mode = "YOLO_SEG"
         self.selected_info = None
 
     def handle_mouse_click(self, x, y, frame_width):
-        """
-        Handles mouse clicks inside the sidebar.
-        Returns True if a mode switch button was pressed (to clear locked target).
-        """
+        """Handle sidebar clicks and report whether the detection mode changed."""
         if x < frame_width:
             self.active_field = None
             return False
@@ -23,13 +20,13 @@ class SettingsPanel:
         panel_x = frame_width
         mode_changed = False
 
-        # 1. Focal length field
+        # 1. Focal length field.
         if 55 <= y <= 85 and panel_x + 15 <= x <= panel_x + 265:
             self.active_field = 'focal'
-        # 2. Marker size field
+        # 2. Marker size field.
         elif 110 <= y <= 140 and panel_x + 15 <= x <= panel_x + 265:
             self.active_field = 'size'
-        # 3. Mode Buttons (Clear lock on switch)
+        # 3. Mode buttons (clear the lock when switching).
         elif panel_x + 15 <= x <= panel_x + 265:
             if 175 <= y <= 200:
                 if self.detection_mode != "OTSU_GLOBAL":
@@ -73,40 +70,40 @@ class SettingsPanel:
         cv2.putText(panel, "Calibrage de la caméra", (15, 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
-        # Champ de distance focale
+        # Focal length field.
         cv2.putText(panel, "Distance focale (px) :", (15, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         f_color = (0, 220, 0) if self.active_field == 'focal' else (80, 80, 80)
         cv2.rectangle(panel, (15, 55), (265, 85), f_color, 2)
         cur_f = "|" if self.active_field == 'focal' else ""
         cv2.putText(panel, f"{self.focal_str}{cur_f}", (25, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # Taille du marqueur
+        # Marker size.
         cv2.putText(panel, "Taille du marqueur ArUco (cm) :", (15, 103), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         s_color = (0, 220, 0) if self.active_field == 'size' else (80, 80, 80)
         cv2.rectangle(panel, (15, 110), (265, 140), s_color, 2)
         cur_s = "|" if self.active_field == 'size' else ""
         cv2.putText(panel, f"{self.size_str}{cur_s}", (25, 131), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # Méthode de détection
+        # Detection method.
         cv2.putText(panel, "Méthode de détection :", (15, 165),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
 
-        # Bouton 1 : seuil global d’Otsu
+        # Button 1: global Otsu threshold.
         b1 = (0, 180, 0) if self.detection_mode == "OTSU_GLOBAL" else (60, 60, 60)
         cv2.rectangle(panel, (15, 175), (265, 200), b1, -1)
         cv2.putText(panel, "1. Otsu global (cours)", (25, 192), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # Bouton 2 : YOLO et Otsu local
+        # Button 2: YOLO with local Otsu thresholding.
         b2 = (0, 180, 0) if self.detection_mode == "YOLO_OTSU" else (60, 60, 60)
         cv2.rectangle(panel, (15, 205), (265, 230), b2, -1)
         cv2.putText(panel, "2. YOLO et Otsu local (hybride)", (25, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # Bouton 3 : segmentation YOLO
+        # Button 3: YOLO segmentation.
         b3 = (0, 180, 0) if self.detection_mode == "YOLO_SEG" else (60, 60, 60)
         cv2.rectangle(panel, (15, 235), (265, 260), b3, -1)
         cv2.putText(panel, "3. YOLOv8 (masques IA)", (25, 252), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # --- DONNÉES DE L’OBJET ---
+        # --- OBJECT DATA ---
         card_y = 280
         cv2.line(panel, (15, card_y), (265, card_y), (70, 70, 70), 1)
         cv2.putText(panel, "Objet sélectionné", (15, card_y + 25),

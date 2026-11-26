@@ -28,7 +28,7 @@ def generate_frames():
         try:
             is_locked = state.locked_target is not None
 
-            # 🟢 1. Estimación ArUco en vivo (si corresponde)
+            # 1. Estimate the live ArUco pose when needed.
             should_estimate = (not getattr(state, "is_calibrated", False)) or (state.active_tool in ["DETECT", "INSPECT"])
 
             corners = None
@@ -44,7 +44,7 @@ def generate_frames():
             else:
                 state.aruco_detected = False
 
-            # 🟢 2. RESOLVER POSE ACTIVA (Garantiza que la calibración NO se pierde al bloquear)
+            # 2. Resolve the active pose so calibration persists while locked.
             focal_px, depth_z_use, rvec_use, tvec_use = get_calibration_parameters(state)
 
             state.tilt_angle_deg = get_fixed_tilt_angle(state)
@@ -53,7 +53,7 @@ def generate_frames():
             else:
                 state.camera_side = "FRONTAL"
 
-            # 🟢 3. Segmentación según el modo (YOLO / OTSU)
+            # 3. Segment according to the selected mode (YOLO / OTSU).
             corners_mask = corners if state.aruco_detected else None
             if not state.is_calibrated:
                 state.current_obstacles = []
@@ -66,7 +66,7 @@ def generate_frames():
                 else:
                     state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
 
-            # 🟢 4. Actualización del motor físico
+            # 4. Update the physics engine.
             if state.active_tool == "PHYSICS":
                 state.physics.update(
                     dt,
@@ -75,7 +75,7 @@ def generate_frames():
                     frame_shape=state.last_frame_shape,
                 )
 
-            # 🟢 5. Renderizado continuo sobre la pose resuelta
+            # 5. Continuously render using the resolved pose.
             FrameRenderer.draw_obstacles(
                 frame,
                 state.current_obstacles,
@@ -141,7 +141,7 @@ def generate_frames():
                 camera_side=state.camera_side
             )
 
-            # Telemetría
+            # Update telemetry.
             state.telemetry["mode"] = state.detection_mode
             state.telemetry["tool"] = state.active_tool
             state.telemetry["physics_active"] = getattr(state.physics, "active", False)
@@ -150,7 +150,7 @@ def generate_frames():
             state.telemetry["locked"] = is_locked
 
         except Exception as e:
-            print(f"[Streaming Error] {e}")
+            print(f"[Erreur de diffusion] {e}")
 
         _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
         yield (b'--frame\r\n'

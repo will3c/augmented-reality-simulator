@@ -2,7 +2,7 @@ import cv2
 import numpy as np
 
 def unpack_pt(pt, default=(0, 0)):
-    """Extrae de forma segura dos enteros (x, y) desde una tupla, lista o ndarray."""
+    """Safely extract two integers (x, y) from a tuple, list, or ndarray."""
     if pt is None:
         return default
     try:
@@ -14,7 +14,7 @@ def unpack_pt(pt, default=(0, 0)):
     return default
 
 def draw_dashed_line(img, pt1, pt2, color, thickness=1, dash_len=6):
-    """Dibuja una línea punteada entre dos puntos geométricos."""
+    """Draw a dashed line between two geometric points."""
     x1, y1 = int(pt1[0]), int(pt1[1])
     x2, y2 = int(pt2[0]), int(pt2[1])
     dist = np.hypot(x2 - x1, y2 - y1)
@@ -38,12 +38,7 @@ class FrameRenderer:
         aruco_center=None,
         show_locked_overlay=True,
     ):
-        """
-        Dibuja los obstáculos:
-        - Si existe locked_target: Dibuja el contorno en ROJO y sobrepone las líneas de cota punteadas
-          con las letras 'W' y 'H' (sin números).
-        - Si NO existe: Dibuja los contornos verdes detectados.
-        """
+        """Draw detected obstacles and emphasize the selected target, if present."""
         h_frame, w_frame = frame.shape[:2]
 
         if locked_target is not None and isinstance(locked_target, dict) and "contour" in locked_target:
@@ -54,15 +49,15 @@ class FrameRenderer:
             cx, cy = unpack_pt(locked_target.get("centroid"), (0, 0))
 
             label = str(locked_target.get("name", "Objet"))
-            color_cnt = (0, 0, 255)       # Rojo
-            color_dim = (0, 255, 255)     # Amarillo
-            color_tick = (255, 255, 0)    # Cian
+            color_cnt = (0, 0, 255)       # Red.
+            color_dim = (0, 255, 255)     # Yellow.
+            color_tick = (255, 255, 0)    # Cyan.
 
-            # 1. Dibujar contorno principal y centroide
+            # 1. Draw the main contour and centroid.
             cv2.drawContours(frame, [cnt], -1, color_cnt, 3)
             cv2.circle(frame, (cx, cy), 5, color_cnt, -1)
 
-            # 2. Extraer Bounding Box con índices explícitos
+            # 2. Extract the bounding box using explicit indices.
             bbox = locked_target.get("bbox", (0, 0, 0, 0))
             if len(bbox) >= 4:
                 bx, by, bw, bh = int(bbox[0]), int(bbox[1]), int(bbox[2]), int(bbox[3])
@@ -71,7 +66,7 @@ class FrameRenderer:
 
             offset = 20
 
-            # --- COTA HORIZONTAL (ANCHO / W) ---
+            # --- HORIZONTAL DIMENSION (WIDTH / W) ---
             y_dim = max(12, by - offset)
             draw_dashed_line(frame, (bx, by), (bx, y_dim - 4), (180, 180, 180), 1, 4)
             draw_dashed_line(frame, (bx + bw, by), (bx + bw, y_dim - 4), (180, 180, 180), 1, 4)
@@ -85,7 +80,7 @@ class FrameRenderer:
             cv2.putText(frame, w_text, (tx_w + 1, y_dim - 5 + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2, cv2.LINE_AA)
             cv2.putText(frame, w_text, (tx_w, y_dim - 5), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color_dim, 1, cv2.LINE_AA)
 
-            # --- COTA VERTICAL (ALTO / H) ---
+            # --- VERTICAL DIMENSION (HEIGHT / H) ---
             x_dim = min(w_frame - 10, bx + bw + offset)
             draw_dashed_line(frame, (bx + bw, by), (x_dim + 4, by), (180, 180, 180), 1, 4)
             draw_dashed_line(frame, (bx + bw, by + bh), (x_dim + 4, by + bh), (180, 180, 180), 1, 4)
@@ -98,12 +93,12 @@ class FrameRenderer:
             cv2.putText(frame, h_text, (x_dim + 8 + 1, ty_h + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2, cv2.LINE_AA)
             cv2.putText(frame, h_text, (x_dim + 8, ty_h), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color_dim, 1, cv2.LINE_AA)
 
-            # ETIQUETA TITULAR DEL OBJETO
+            # Object heading label.
             header_txt = f"VERROUILLÉ : {label}"
             cv2.putText(frame, header_txt, (bx + 1, max(18, y_dim - 22) + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 0, 0), 2, cv2.LINE_AA)
             cv2.putText(frame, header_txt, (bx, max(18, y_dim - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 165, 255), 1, cv2.LINE_AA)
 
-            # Enlace hacia el centro de ArUco
+            # Connect to the ArUco center.
             if aruco_center is not None and depth_z is not None:
                 ac_x, ac_y = unpack_pt(aruco_center, (0, 0))
                 draw_dashed_line(frame, (cx, cy), (ac_x, ac_y), (0, 255, 255), 1, 5)
@@ -116,9 +111,9 @@ class FrameRenderer:
                 cnt = np.ascontiguousarray(obs["contour"], dtype=np.int32)
                 cx, cy = unpack_pt(obs.get("centroid"), (0, 0))
 
-                label = str(obs.get("label", "Obstacle"))
+                label = str(obs.get("label", "Objet"))
 
-                color = (0, 255, 0) # Verde
+                color = (0, 255, 0) # Green.
                 cv2.drawContours(frame, [cnt], -1, color, 2)
                 cv2.circle(frame, (cx, cy), 4, color, -1)
 
@@ -222,14 +217,14 @@ class FrameRenderer:
 
     @staticmethod
     def draw_physics_ball(frame, physics, state=None):
-        """Renderiza la pelota ajustando su radio proyectado según la profundidad Z real."""
+        """Render the ball with its projected radius scaled to its actual Z depth."""
         if not physics:
             return
 
         h, w = frame.shape[:2]
         px, py, r = None, None, None
 
-        # 🟢 MODO 3D
+        # 3D mode.
         if getattr(physics, "mode_3d", False):
             engine_3d = getattr(physics, "engine_3d", None)
             if engine_3d and getattr(engine_3d, "table_mode", False):
@@ -286,18 +281,18 @@ class FrameRenderer:
 
                 focal_px = float(getattr(state, "focal_length_px", getattr(state, "focal_length", 800.0))) if state else 800.0
                 
-                # Obtener proyección (u, v, depth_z)
+                # Get the projection (u, v, depth_z).
                 pos_2d = engine_3d.get_screen_position(focal_px, (h, w))
                 if pos_2d is not None:
                     u, v, depth_z = pos_2d
                     px = int(u)
                     py = int(v)
                     
-                    # 🟢 CALCULO DE PERSPECTIVA: A mayor depth_z, menor radio proyectado en píxeles
+                    # Perspective: greater depth_z produces a smaller projected radius.
                     radius_cm = getattr(engine_3d, "radius_cm", 2.5)
                     r = int(max(3, (radius_cm * focal_px) / max(1.0, depth_z)))
 
-        # 🟡 MODO 2D
+        # 2D mode.
         else:
             engine_2d = getattr(physics, "engine_2d", physics)
             if getattr(engine_2d, "active", False):
@@ -306,13 +301,13 @@ class FrameRenderer:
                 py = int(pos[1])
                 r = int(getattr(engine_2d, "radius_px", 15))
 
-        # DIBUJAR EN PANTALLA
+        # Draw on screen.
         if px is not None and py is not None and r is not None:
             if 0 <= px < w and 0 <= py < h:
-                cv2.circle(frame, (px + 3, py + 3), r, (20, 20, 20), -1)              # Sombra
-                cv2.circle(frame, (px, py), r, (0, 140, 255), -1)                    # Cuerpo
-                cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)      # Borde
-                cv2.circle(frame, (px - r // 3, py - r // 3), max(1, r // 4), (255, 255, 255), -1) # Brillo
+                cv2.circle(frame, (px + 3, py + 3), r, (20, 20, 20), -1)              # Shadow.
+                cv2.circle(frame, (px, py), r, (0, 140, 255), -1)                    # Body.
+                cv2.circle(frame, (px, py), r, (255, 255, 255), 2, cv2.LINE_AA)      # Outline.
+                cv2.circle(frame, (px - r // 3, py - r // 3), max(1, r // 4), (255, 255, 255), -1) # Highlight.
 
     @staticmethod
     def draw_prism_dimensions(frame, target):

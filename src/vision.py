@@ -6,7 +6,7 @@ class PoseEstimator:
         self.marker_size = float(marker_size)
         self.focal_length = float(focal_length)
         
-        # Parámetros intrínsecos iniciales
+        # Initial intrinsic parameters.
         self.cam_matrix = np.array([
             [self.focal_length, 0.0, 320.0],
             [0.0, self.focal_length, 240.0],
@@ -14,7 +14,7 @@ class PoseEstimator:
         ], dtype=np.float64)
         self.dist_coeffs = np.zeros((4, 1), dtype=np.float64)
 
-        # Diccionarios ArUco más comunes (para que detecte cualquier versión que tengas)
+        # Common ArUco dictionaries for broader version compatibility.
         self.dictionaries = [
             cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_6X6_250),
             cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50),
@@ -24,13 +24,13 @@ class PoseEstimator:
         
         self.parameters = cv2.aruco.DetectorParameters()
 
-        # 1. Permitir polígonos más deformados por la perspectiva
-        self.parameters.polygonalApproxAccuracyRate = 0.08  # (Por defecto ~0.05; subirlo a 0.08 - 0.10)
+        # 1. Allow more distorted polygons under perspective.
+        self.parameters.polygonalApproxAccuracyRate = 0.08  # Default ~0.05; increase to 0.08–0.10.
 
-        # 2. Reducir el tamaño/perímetro mínimo necesario para detectarlo
-        self.parameters.minMarkerPerimeterRate = 0.015      # (Por defecto ~0.03; bajarlo a 0.015 - 0.02)
+        # 2. Reduce the minimum marker size/perimeter required for detection.
+        self.parameters.minMarkerPerimeterRate = 0.015      # Default ~0.03; reduce to 0.015–0.02.
 
-        # 3. Hacer la umbralización adaptativa más tolerante a cambios de luz y reflejos
+        # 3. Make adaptive thresholding more tolerant of lighting changes and glare.
         self.parameters.adaptiveThreshWinSizeMin = 3
         self.parameters.adaptiveThreshWinSizeMax = 25
         self.parameters.adaptiveThreshWinSizeStep = 10
@@ -52,13 +52,13 @@ class PoseEstimator:
 
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
 
-        # Probar en los diccionarios disponibles
+        # Try the available dictionaries.
         for dictionary in self.dictionaries:
             detector = cv2.aruco.ArucoDetector(dictionary, self.parameters)
             corners, ids, rejected = detector.detectMarkers(gray)
 
             if ids is not None and len(ids) > 0:
-                # Estimar pose
+                # Estimate the pose.
                 half_size = self.marker_size / 2.0
                 obj_points = np.array([
                     [-half_size,  half_size, 0.0],

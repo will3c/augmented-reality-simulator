@@ -4,10 +4,7 @@ import numpy as np
 class MetricGeometry:
     @staticmethod
     def detect_camera_side_auto(rvec):
-        """
-        Determina automáticamente la orientación de la cámara (TOP, FRONTAL, RIGHT, LEFT)
-        a partir del vector normal de la matriz de rotación del ArUco.
-        """
+        """Determine camera orientation from the ArUco rotation matrix normal."""
         if rvec is None:
             return "FRONTAL"
         try:
@@ -16,11 +13,11 @@ class MetricGeometry:
             ny = float(R[1, 2])
             nz = float(R[2, 2])
 
-            # Si la componente Z domina (|nz| >= 0.80), la cámara apunta verticalmente desde arriba
+            # A dominant Z component (|nz| >= 0.80) means the camera points down.
             if abs(nz) >= 0.80:
                 return "TOP"
 
-            # Si no es cénital, comparamos la inclinación vertical vs horizontal
+            # Otherwise, compare vertical and horizontal tilt.
             if abs(ny) >= abs(nx):
                 return "FRONTAL"
             else:
@@ -107,7 +104,7 @@ class MetricGeometry:
 
     @staticmethod
     def project_pixels_to_table_cm(points, camera_depth_cm, rvec, tvec, cam_matrix):
-        """Back-project pixels at camera optical-Z depth into table coordinates."""
+        """Project pixels at a camera optical-Z depth back into table coordinates."""
         if (
             points is None
             or camera_depth_cm is None

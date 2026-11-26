@@ -167,9 +167,9 @@ class PhysicsEngine3D:
         h, w = frame_size if isinstance(frame_size, (tuple, list)) else (480, 640)
         cx, cy = w / 2.0, h / 2.0
         self.table_mode = False
-        # 🟢 1. Obtener Z real del objeto seleccionado (o fallback al plano ArUco)
+        # 1. Get the selected object's actual Z, or fall back to the ArUco plane.
         target_z = None
-        print(f"[Physics3D] Spawn ball at (u={u}, v={v}) | Camera Side: {camera_side} | Depth Z: {depth_z_cm} cm")
+        print(f"[Physique 3D] Lancement de la balle à (u={u}, v={v}) | Vue caméra : {camera_side} | Profondeur Z : {depth_z_cm} cm")
         if locked_target is not None:
             target_z = (
                 locked_target.get("depth_cm")
@@ -177,13 +177,13 @@ class PhysicsEngine3D:
                 or locked_target.get("depth_z")
                 or locked_target.get("z_plane_cm")
             )
-        print(f"[Physics3D] Locked target depth Z: {target_z} cm | Plane Z: {depth_z_cm} cm :: Compare to ArUco plane Z: {self.plane_z_cm} cm")
+        print(f"[Physique 3D] Profondeur Z de la cible : {target_z} cm | Plan Z : {depth_z_cm} cm | Plan ArUco : {self.plane_z_cm} cm")
         if target_z is not None and float(target_z) > 0:
             self.plane_z_cm = float(target_z)
         else:
             self.plane_z_cm = float(depth_z_cm) if (depth_z_cm and depth_z_cm > 0) else 80.0
 
-        # 🟢 2. Nacer exactamente a la profundidad Z del objeto
+        # 2. Start exactly at the object's Z depth.
         x_3d = (float(u) - cx) * self.plane_z_cm / float(focal_px)
         y_3d = (float(v) - cy) * self.plane_z_cm / float(focal_px)
 
@@ -204,7 +204,7 @@ class PhysicsEngine3D:
             initial_speed_cm_s, launch_angle_deg
         )
         self.active = True
-        print(f"[Physics3D] Balle créée à Z={self.plane_z_cm:.1f} cm | Position 3D={self.pos}")
+        print(f"[Physique 3D] Balle créée à Z={self.plane_z_cm:.1f} cm | Position 3D={self.pos}")
 
     def _launch_velocity(self, speed_cm_s, angle_deg):
         speed = max(0.0, float(speed_cm_s))
@@ -266,20 +266,20 @@ class PhysicsEngine3D:
                         self.vel[2] = 0.0
             return self.pos
 
-        # 1. Integración física
+        # 1. Integrate the physics.
         self.vel += self.gravity * dt
         self.pos += self.vel * dt
 
         h, w = frame_shape if isinstance(frame_shape, (tuple, list)) else (480, 640)
         cx, cy = w / 2.0, h / 2.0
 
-        # 🟢 2. Calcular límites visuales dinámicos según el Z actual de la pelota
+        # 2. Calculate dynamic visual bounds from the ball's current Z.
         z_curr = max(10.0, self.pos[2])
         x_min = -cx * z_curr / float(focal_px)
         x_max = (w - cx) * z_curr / float(focal_px)
         y_max = (h - cy) * z_curr / float(focal_px)
 
-        # Rebotes laterales en los límites de pantalla
+        # Bounce off the screen's side boundaries.
         if self.pos[0] <= x_min + self.radius_cm:
             self.pos[0] = x_min + self.radius_cm
             self.vel[0] *= -self.restitution
@@ -287,7 +287,7 @@ class PhysicsEngine3D:
             self.pos[0] = x_max - self.radius_cm
             self.vel[0] *= -self.restitution
 
-        # 🟢 3. Rebote en el objeto o en el suelo según el plano del Z actual
+        # 3. Bounce off the object or ground based on the current Z plane.
         if str(camera_side).upper() not in ["TOP", "BOTTOM"]:
             limit_y = y_max - self.radius_cm
 

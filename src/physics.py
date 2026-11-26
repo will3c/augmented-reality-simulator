@@ -78,7 +78,7 @@ class PhysicsEngine:
 
     def spawn_ball(self, u: float, v: float, state, camera_depth_cm=None):
         self.mode_3d = getattr(state, "projection_method", "2D") == "3D"
-        locked_target = getattr(state, "locked_target", None)  # 🟢 Extraer objeto seleccionado
+        locked_target = getattr(state, "locked_target", None)  # Get the selected object.
 
         if self.mode_3d:
             is_calibrated = getattr(state, "is_calibrated", False)
@@ -129,7 +129,7 @@ class PhysicsEngine:
                 else state.camera_side
             )
 
-            # 🟢 Pasar `locked_target` al motor 3D
+            # Pass `locked_target` to the 3D engine.
             self.engine_3d.spawn_ball(
                 u=u,
                 v=v,

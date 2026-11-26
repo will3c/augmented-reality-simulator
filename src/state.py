@@ -8,7 +8,7 @@ from src.obstacles import ObstacleDetector
 from src.ml_detector import MLDetector
 from src.physics import PhysicsEngine
 
-# --- Modelos Pydantic ---
+# --- Pydantic models ---
 class ConfigUpdate(BaseModel):
     focal: str
     size: str
@@ -29,20 +29,20 @@ class ClickTarget(BaseModel):
     y_ratio: float
 
 
-# --- Estado Global de la Aplicación ---
+# --- Global application state ---
 class AppState:
     def __init__(self):
         # =====================================================================
-        # 1. STRUCTURE CAMÉRA ET POSE PNP (camera)
+        # 1. CAMERA AND PNP POSE STRUCTURE.
         # =====================================================================
         self.camera = {
-            "status": "SEARCHING",          # État PnP: "SEARCHING", "ACTIVE", "LOST"
-            "valid": False,                 # Validité de la pose extrinsèque
-            "fx": 800.0,                    # Focale en pixels (axe x)
-            "fy": 800.0,                    # Focale en pixels (axe y)
-            "cx": 320.0,                    # Centre optique u0 (pixels)
-            "cy": 240.0,                    # Centre optique v0 (pixels)
-            "marker_size": 5.0,             # Taille du marqueur ArUco (cm)
+            "status": "SEARCHING",          # PnP state: "SEARCHING", "ACTIVE", or "LOST".
+            "valid": False,                 # Extrinsic pose validity.
+            "fx": 800.0,                    # Focal length in pixels (X axis).
+            "fy": 800.0,                    # Focal length in pixels (Y axis).
+            "cx": 320.0,                    # Optical center u0 (pixels).
+            "cy": 240.0,                    # Optical center v0 (pixels).
+            "marker_size": 5.0,             # ArUco marker size (cm).
             "focal_length_px": 800.0,
             "marker_size_cm": 12.0,
             "is_calibrated": False,
@@ -52,40 +52,40 @@ class AppState:
             "camera_side": "FRONTAL",
             "plane_z_cm": None,
             "cam_pos_3d": None,
-            "z_depth": 45.20,               # Profondeur métrique de référence Tz (cm)
-            "tvec": [1.2, 3.4, 45.2],       # Vecteur de translation T = [Tx, Ty, Tz]
-            "rvec": [0.02, -0.15, 0.01],    # Vecteur de rotation de Rodrigues
-            "R_matrix": np.eye(3).tolist()  # Matrice de rotation 3x3
+            "z_depth": 45.20,               # Reference metric depth Tz (cm).
+            "tvec": [1.2, 3.4, 45.2],       # Translation vector T = [Tx, Ty, Tz].
+            "rvec": [0.02, -0.15, 0.01],    # Rodrigues rotation vector.
+            "R_matrix": np.eye(3).tolist()  # 3 × 3 rotation matrix.
         }
 
         # =====================================================================
-        # 2. STRUCTURE OBSTACLE ET BINARISATION (obstacle)
+        # 2. OBSTACLE AND BINARIZATION STRUCTURE.
         # =====================================================================
         self.obstacle = {
-            "detection_mode": "OTSU",       # Mode: "OTSU" (Statistique) ou "YOLO_SEG"
-            "selected_id": 1,               # Identifiant unique du contour sélectionné
-            "center_uv": [320, 240],        # Centre de masse 2D (pixels)
-            "area_px": 1450.0,              # Aire du contour en pixels²
-            "normal_vec": [-0.707, 0.707]   # Vecteur normal unitaire n à la surface
+            "detection_mode": "OTSU",       # Mode: "OTSU" (statistical) or "YOLO_SEG".
+            "selected_id": 1,               # Unique ID of the selected contour.
+            "center_uv": [320, 240],        # 2D centroid (pixels).
+            "area_px": 1450.0,              # Contour area in pixels².
+            "normal_vec": [-0.707, 0.707]   # Unit surface normal vector n.
         }
 
         # =====================================================================
-        # 3. STRUCTURE SIMULATION CORPS RIGIDE (ball)
+        # 3. RIGID-BODY SIMULATION STRUCTURE.
         # =====================================================================
         self.ball = {
-            "is_moving": False,             # Indicateur de mouvement de la balle
-            "pos_3d": [0.0, -12.5, 42.1],   # Coordonnées 3D P(x, y, z) en cm
-            "vel_3d": [12.4, -45.0, 3.2],   # Vecteur vitesse v(vx, vy, vz) en cm/s
+            "is_moving": False,             # Ball motion indicator.
+            "pos_3d": [0.0, -12.5, 42.1],   # 3D coordinates P(x, y, z) in cm.
+            "vel_3d": [12.4, -45.0, 3.2],   # Velocity vector v(vx, vy, vz) in cm/s.
             "material": "Balle en caoutchouc",
             "material_id": "rubber",
             "roughness": 0.62,
-            "e_restitution": 0.88,         # Coefficient de restitution élastique e
-            "mu_friction": 0.10,           # Coefficient de frottement tangentiel μ
-            "gravity_y": 981.0              # Accélération gravitationnelle g (cm/s²)
+            "e_restitution": 0.88,         # Coefficient of restitution e.
+            "mu_friction": 0.10,           # Tangential friction coefficient μ.
+            "gravity_y": 981.0              # Gravitational acceleration g (cm/s²).
         }
 
         # ==========================================
-        # 1. DISPOSITIVO Y CAPTURA DE VIDEO
+        # 1. VIDEO DEVICE AND CAPTURE.
         # ==========================================
         self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
         if not self.cap.isOpened():
@@ -95,7 +95,7 @@ class AppState:
         self.last_time = time.time()
 
         # ==========================================
-        # 2. MOTORES Y DETECTORES (Instancias)
+        # 2. ENGINES AND DETECTORS (instances).
         # ==========================================
         self.estimator = PoseEstimator()
         self.otsu_detector = ObstacleDetector()
@@ -105,14 +105,14 @@ class AppState:
         self.vtk_renderer_lock = threading.Lock()
 
         # ==========================================
-        # 3. CONFIGURACIÓN Y CALIBRACIÓN PERSISTENTE (Fijos)
+        # 3. PERSISTENT CONFIGURATION AND CALIBRATION (fixed values).
         # ==========================================
         self.focal_length_px: float = 800.0
         self.marker_size_cm: float = 12.0
         self.is_calibrated: bool = False
         self.calibration_running: bool = False
         
-        # Vectores y plano congelados en la última calibración exitosa
+        # Vectors and plane saved during the last successful calibration.
         self.saved_rvec = None
         self.saved_tvec = None
         self.saved_camera_matrix = None
@@ -123,7 +123,7 @@ class AppState:
         self.saved_camera_side: str = "FRONTAL"
 
         # ==========================================
-        # 4. ESTADO ARUCO EN TIEMPO REAL (Dinámicos por frame)
+        # 4. REAL-TIME ARUCO STATE (updated per frame).
         # ==========================================
         self.aruco_detected: bool = False
         self.last_rvec = None
@@ -131,19 +131,19 @@ class AppState:
         self.last_valid_depth_z: float = None
         self.last_aruco_center = None
 
-        # Métricas derivadas de la pose actual en vivo
+        # Metrics derived from the current live pose.
         self.tilt_angle_deg: float = 0.0
         self.camera_side: str = "FRONTAL"
 
         # ==========================================
-        # 5. CONTROL DE MODOS E INTERFAZ (UI)
+        # 5. MODE AND USER INTERFACE CONTROL.
         # ==========================================
-        self.detection_mode: str = "YOLO"       # "YOLO" | "OTSU"
+        self.detection_mode: str = "YOLO"       # "YOLO" | "OTSU".
         self.active_tool: str = "DETECT"         # "DETECT" | "SPAWN" | etc.
-        self.projection_method: str = "2D"       # "3D" (Mesa / Rodrigues) | "2D" (Lateral)
+        self.projection_method: str = "2D"       # "3D" (table / Rodrigues) | "2D" (side view).
 
         # ==========================================
-        # 6. SEGMENTACIÓN Y OBJETIVOS BLOQUEADOS
+        # 6. SEGMENTATION AND LOCKED TARGETS.
         # ==========================================
         self.latest_otsu_frame = None
         self.current_obstacles: list = []
@@ -154,7 +154,7 @@ class AppState:
         self.show_aruco_axes: bool = True
 
         # ==========================================
-        # 7. DICCIONARIO DE TELEMETRÍA (Para la API / JS)
+        # 7. TELEMETRY DICTIONARY (for the API and JavaScript).
         # ==========================================
         self.telemetry: dict = {
             "mode": self.detection_mode,
@@ -169,7 +169,7 @@ class AppState:
         }
 
         # ==========================================
-        # 8. ELEMENTOS FISICOS PARA LA SIMULACION (Motor de física)
+        # 8. PHYSICS SIMULATION COMPONENTS.
         # ==========================================
         self.physics_engine = PhysicsEngine()
 
@@ -252,9 +252,7 @@ class AppState:
 
     @property
     def camera_matrix(self) -> np.ndarray:
-        """
-        Reconstruit la matrice intrinsèque K (3x3) à partir du vecteur 'camera'.
-        """
+        """Rebuild the intrinsic 3 × 3 matrix K from the camera vector."""
         return np.array([
             [self.camera["fx"],                 0.0, self.camera["cx"]],
             [              0.0, self.camera["fy"], self.camera["cy"]],
