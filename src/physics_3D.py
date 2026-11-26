@@ -23,6 +23,12 @@ BALL_MATERIALS = {
         "roughness": 0.9,
         "restitution": 0.15,
     },
+    "striped": {
+        "label": "Balle texturée à rayures",
+        "color": (1.0, 1.0, 1.0),
+        "roughness": 0.4,
+        "restitution": 0.88,
+    },
 }
 
 
@@ -99,6 +105,8 @@ class PhysicsEngine3D:
         locked_target=None,
         camera_matrix=None,
         camera_depth_cm=None,
+        initial_speed_cm_s=0.0,
+        launch_angle_deg=0.0,
     ):
         self.active = False
         selected_height = None
@@ -119,7 +127,7 @@ class PhysicsEngine3D:
                 else float(depth_z_cm)
             )
             if not np.isfinite(depth_cm) or depth_cm <= 0.0:
-                raise ValueError("La profundidad de cámara debe ser mayor que cero.")
+                raise ValueError("La profondeur par rapport à la caméra doit être supérieure à zéro.")
 
             self.configure_table_view(
                 camera_side, rvec, tvec, camera_matrix
@@ -129,7 +137,7 @@ class PhysicsEngine3D:
             )
             if table_position is None:
                 raise ValueError(
-                    "No se pudo convertir el clic a coordenadas 3D con la pose ArUco."
+                    "Impossible de convertir le clic en coordonnées 3D avec la pose ArUco."
                 )
 
             click_height_cm = float(table_position[0, 2]) * self.height_axis_sign
@@ -143,6 +151,9 @@ class PhysicsEngine3D:
                 dtype=np.float32,
             )
             self.vel = np.zeros(3, dtype=np.float32)
+            self.vel = self._launch_velocity(
+                initial_speed_cm_s, launch_angle_deg
+            )
             self.plane_z_cm = depth_cm
             self.active = True
             return
@@ -183,9 +194,42 @@ class PhysicsEngine3D:
             )
             self.pos[1] -= self.launch_height_cm
 
-        self.vel = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+        self.vel = self._launch_velocity(
+            initial_speed_cm_s, launch_angle_deg
+        )
         self.active = True
-        print(f"[Physics3D] Pelota creada a Z={self.plane_z_cm:.1f} cm | Pos3D={self.pos}")
+        print(f"[Physics3D] Balle créée à Z={self.plane_z_cm:.1f} cm | Position 3D={self.pos}")
+
+    def _launch_velocity(self, speed_cm_s, angle_deg):
+        speed = max(0.0, float(speed_cm_s))
+        angle = np.deg2rad(float(angle_deg))
+        gravity_magnitude = float(np.linalg.norm(self.gravity))
+        if gravity_magnitude <= 1e-12:
+            gravity_direction = np.array([0.0, 0.0, -1.0])
+        else:
+            gravity_direction = self.gravity.astype(np.float64) / gravity_magnitude
+
+        horizontal_direction = np.array([1.0, 0.0, 0.0])
+        if self.table_mode and self.table_rotation is not None:
+            horizontal_direction = self.table_rotation.T @ np.array(
+                [1.0, 0.0, 0.0]
+            )
+        horizontal_direction -= (
+            np.dot(horizontal_direction, gravity_direction) * gravity_direction
+        )
+        horizontal_magnitude = float(np.linalg.norm(horizontal_direction))
+        if horizontal_magnitude <= 1e-12:
+            horizontal_direction = np.cross(
+                gravity_direction, np.array([0.0, 1.0, 0.0])
+            )
+            horizontal_magnitude = float(np.linalg.norm(horizontal_direction))
+        horizontal_direction /= horizontal_magnitude
+
+        velocity = speed * (
+            np.cos(angle) * gravity_direction
+            + np.sin(angle) * horizontal_direction
+        )
+        return velocity.astype(np.float32)
 
     def update(self, dt, camera_side="FRONTAL", locked_target=None, frame_shape=(480, 640), focal_px=800.0):
         if not self.active:

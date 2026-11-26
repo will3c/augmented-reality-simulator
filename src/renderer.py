@@ -105,9 +105,7 @@ class FrameRenderer:
                 cnt = np.ascontiguousarray(obs["contour"], dtype=np.int32)
                 cx, cy = unpack_pt(obs.get("centroid"), (0, 0))
 
-                raw_label = str(obs.get("label", "Obstacle"))
-                label_parts = raw_label.split()
-                label = label_parts[0] if len(label_parts) > 0 else "Obstacle"
+                label = str(obs.get("label", "Obstacle"))
 
                 color = (0, 255, 0) # Verde
                 cv2.drawContours(frame, [cnt], -1, color, 2)
@@ -226,7 +224,7 @@ class FrameRenderer:
             if engine_3d and getattr(engine_3d, "table_mode", False):
                 if state is None:
                     raise ValueError(
-                        "El estado de la aplicación es necesario para renderizar con PyVTK."
+                        "L’état de l’application est nécessaire pour effectuer le rendu avec PyVTK."
                     )
                 if getattr(state, "projection_method", "2D") == "3D":
                     target = getattr(state, "locked_target", None)

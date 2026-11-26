@@ -165,7 +165,7 @@ def generate_otsu_frames():
 
         encoded, buffer = cv2.imencode(".jpg", otsu_frame)
         if not encoded:
-            raise RuntimeError("Unable to encode the Otsu preview frame")
+            raise RuntimeError("Impossible d’encoder l’image d’aperçu d’Otsu.")
 
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')

@@ -70,65 +70,65 @@ class SettingsPanel:
         panel = np.zeros((frame_height, self.width, 3), dtype=np.uint8)
         panel[:] = (30, 30, 30)
 
-        cv2.putText(panel, "Camera Calibration", (15, 25), 
+        cv2.putText(panel, "Calibrage de la caméra", (15, 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 2)
 
-        # Focal field
-        cv2.putText(panel, "Focal (px):", (15, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
+        # Champ de distance focale
+        cv2.putText(panel, "Distance focale (px) :", (15, 48), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         f_color = (0, 220, 0) if self.active_field == 'focal' else (80, 80, 80)
         cv2.rectangle(panel, (15, 55), (265, 85), f_color, 2)
         cur_f = "|" if self.active_field == 'focal' else ""
         cv2.putText(panel, f"{self.focal_str}{cur_f}", (25, 76), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # Size field
-        cv2.putText(panel, "ArUco Size (cm):", (15, 103), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
+        # Taille du marqueur
+        cv2.putText(panel, "Taille du marqueur ArUco (cm) :", (15, 103), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (200, 200, 200), 1)
         s_color = (0, 220, 0) if self.active_field == 'size' else (80, 80, 80)
         cv2.rectangle(panel, (15, 110), (265, 140), s_color, 2)
         cur_s = "|" if self.active_field == 'size' else ""
         cv2.putText(panel, f"{self.size_str}{cur_s}", (25, 131), cv2.FONT_HERSHEY_SIMPLEX, 0.52, (255, 255, 255), 2)
 
-        # Model Mode Header
-        cv2.putText(panel, "Segmentation Method:", (15, 165), 
+        # Méthode de détection
+        cv2.putText(panel, "Méthode de détection :", (15, 165),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.42, (200, 200, 200), 1)
 
-        # Button 1: Otsu Global
+        # Bouton 1 : seuil global d’Otsu
         b1 = (0, 180, 0) if self.detection_mode == "OTSU_GLOBAL" else (60, 60, 60)
         cv2.rectangle(panel, (15, 175), (265, 200), b1, -1)
-        cv2.putText(panel, "1. Global Otsu (Course)", (25, 192), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
+        cv2.putText(panel, "1. Otsu global (cours)", (25, 192), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # Button 2: YOLO + Otsu (Hybrid)
+        # Bouton 2 : YOLO et Otsu local
         b2 = (0, 180, 0) if self.detection_mode == "YOLO_OTSU" else (60, 60, 60)
         cv2.rectangle(panel, (15, 205), (265, 230), b2, -1)
-        cv2.putText(panel, "2. YOLO + Local Otsu (Hybrid)", (25, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
+        cv2.putText(panel, "2. YOLO et Otsu local (hybride)", (25, 222), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # Button 3: YOLO Segmentation
+        # Bouton 3 : segmentation YOLO
         b3 = (0, 180, 0) if self.detection_mode == "YOLO_SEG" else (60, 60, 60)
         cv2.rectangle(panel, (15, 235), (265, 260), b3, -1)
-        cv2.putText(panel, "3. YOLOv8-Seg (AI Masks)", (25, 252), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
+        cv2.putText(panel, "3. YOLOv8 (masques IA)", (25, 252), cv2.FONT_HERSHEY_SIMPLEX, 0.43, (255, 255, 255), 1)
 
-        # --- TELEMETRY INSPECTOR ---
+        # --- DONNÉES DE L’OBJET ---
         card_y = 280
         cv2.line(panel, (15, card_y), (265, card_y), (70, 70, 70), 1)
-        cv2.putText(panel, "Locked Target Specs", (15, card_y + 25), 
+        cv2.putText(panel, "Objet sélectionné", (15, card_y + 25),
                     cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 255, 255), 2)
 
         if self.selected_info is not None:
             info = self.selected_info
-            cv2.putText(panel, f"Target: {info['name']}", (15, card_y + 55), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1)
-            cv2.putText(panel, f"Width  (W): {info['w_cm']:.1f} cm", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
-            cv2.putText(panel, f"Height (H): {info['h_cm']:.1f} cm", (15, card_y + 105), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
+            cv2.putText(panel, f"Objet : {info['name']}", (15, card_y + 55), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (255, 255, 255), 1)
+            cv2.putText(panel, f"Largeur (L) : {info['w_cm']:.1f} cm", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
+            cv2.putText(panel, f"Hauteur (H) : {info['h_cm']:.1f} cm", (15, card_y + 105), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 100), 1)
 
-            dist_str = f"{info['dist_cm']:.1f} cm" if info.get('dist_cm') is not None else "N/A"
-            cv2.putText(panel, f"Dist to Marker: {dist_str}", (15, card_y + 130), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 255), 1)
+            dist_str = f"{info['dist_cm']:.1f} cm" if info.get('dist_cm') is not None else "Non disponible"
+            cv2.putText(panel, f"Distance du marqueur : {dist_str}", (15, card_y + 130), cv2.FONT_HERSHEY_SIMPLEX, 0.46, (0, 220, 255), 1)
 
-            z_plane = f"{info['z_plane_cm']:.1f} cm" if info.get('z_plane_cm') is not None else "N/A"
-            cv2.putText(panel, f"Plane Z: {z_plane}", (15, card_y + 160), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
-            cv2.putText(panel, f"Marker: {info.get('marker_size_cm', 12.0):.1f} cm", (15, card_y + 180), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
+            z_plane = f"{info['z_plane_cm']:.1f} cm" if info.get('z_plane_cm') is not None else "Non disponible"
+            cv2.putText(panel, f"Plan Z : {z_plane}", (15, card_y + 160), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
+            cv2.putText(panel, f"Marqueur : {info.get('marker_size_cm', 12.0):.1f} cm", (15, card_y + 180), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (180, 180, 180), 1)
         else:
-            cv2.putText(panel, "Click any object in camera", (15, card_y + 60), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
-            cv2.putText(panel, "to lock measurements.", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
+            cv2.putText(panel, "Cliquez sur un objet dans l’image", (15, card_y + 60), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
+            cv2.putText(panel, "pour afficher ses mesures.", (15, card_y + 80), cv2.FONT_HERSHEY_SIMPLEX, 0.42, (150, 150, 150), 1)
 
-        cv2.putText(panel, "Press 'c' to unlock", (15, frame_height - 35), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
-        cv2.putText(panel, "Press 'q' to quit", (15, frame_height - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
+        cv2.putText(panel, "Appuyez sur « c » pour désélectionner", (15, frame_height - 35), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
+        cv2.putText(panel, "Appuyez sur « q » pour quitter", (15, frame_height - 15), cv2.FONT_HERSHEY_SIMPLEX, 0.38, (150, 150, 150), 1)
 
         return panel

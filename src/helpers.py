@@ -113,7 +113,7 @@ def format_calibration_telemetry(rvec, tvec, is_calibrated=False):
     """
     if rvec is me or tvec is None:
         return {
-            "status": "No detectado" if not is_calibrated else "Calibrado (Guardado)",
+            "status": "Marqueur non détecté" if not is_calibrated else "Calibrage enregistré",
             "tvec_explained": {"x_cm": 0.0, "y_cm": 0.0, "z_cm": 0.0},
             "rvec_explained": {"pitch_deg": 0.0, "yaw_deg": 0.0, "roll_deg": 0.0},
             "tilt_angle_deg": 0.0

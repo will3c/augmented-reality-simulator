@@ -23,9 +23,9 @@ class PyVTKRenderer:
         self._thread.start()
         if not self._ready.wait(timeout=20.0):
             self._requests.put(None)
-            raise TimeoutError("PyVTK no inicializó su ventana de renderizado.")
+            raise TimeoutError("PyVTK n’a pas initialisé sa fenêtre de rendu.")
         if self._startup_error is not None:
-            raise RuntimeError("No se pudo inicializar el renderizador PyVTK.") from self._startup_error
+            raise RuntimeError("Impossible d’initialiser le moteur de rendu PyVTK.") from self._startup_error
 
     def _initialize_vtk(self):
         self.sphere_source = vtk.vtkSphereSource()
@@ -33,8 +33,13 @@ class PyVTKRenderer:
         self.sphere_source.SetThetaResolution(32)
         self.sphere_source.SetPhiResolution(32)
 
+        self.sphere_texture_map = vtk.vtkTextureMapToSphere()
+        self.sphere_texture_map.SetInputConnection(self.sphere_source.GetOutputPort())
+        self.sphere_texture_map.SetCenter(0.0, 0.0, 0.0)
+        self.sphere_texture_map.PreventSeamOn()
+
         sphere_mapper = vtk.vtkPolyDataMapper()
-        sphere_mapper.SetInputConnection(self.sphere_source.GetOutputPort())
+        sphere_mapper.SetInputConnection(self.sphere_texture_map.GetOutputPort())
         self.sphere_actor = vtk.vtkActor()
         self.sphere_actor.SetMapper(sphere_mapper)
         sphere_property = self.sphere_actor.GetProperty()
@@ -44,6 +49,7 @@ class PyVTKRenderer:
         sphere_property.SetDiffuse(0.8)
         sphere_property.SetMetallic(0.0)
         sphere_property.SetRoughness(BALL_MATERIALS["rubber"]["roughness"])
+        self._create_striped_texture()
 
         self.shadow_source = vtk.vtkDiskSource()
         self.shadow_source.SetInnerRadius(0.0)
@@ -125,6 +131,22 @@ class PyVTKRenderer:
         self.window_to_image_filter.SetInputBufferTypeToRGBA()
         self.window_to_image_filter.ReadFrontBufferOff()
 
+    def _create_striped_texture(self):
+        texture_source = vtk.vtkImageCanvasSource2D()
+        texture_source.SetScalarTypeToUnsignedChar()
+        texture_source.SetNumberOfScalarComponents(3)
+        texture_source.SetExtent(0, 511, 0, 255, 0, 0)
+        texture_source.SetDrawColor(245, 245, 245)
+        texture_source.FillBox(0, 511, 0, 255)
+        texture_source.SetDrawColor(190, 25, 45)
+        for x in range(32, 512, 96):
+            texture_source.FillBox(x, min(x + 47, 511), 0, 255)
+
+        self.striped_texture_source = texture_source
+        self.striped_texture = vtk.vtkTexture()
+        self.striped_texture.SetInputConnection(texture_source.GetOutputPort())
+        self.striped_texture.InterpolateOn()
+
     def _render_loop(self):
         try:
             self._initialize_vtk()
@@ -204,7 +226,7 @@ class PyVTKRenderer:
         vtk_image = self.window_to_image_filter.GetOutput()
         scalars = vtk_image.GetPointData().GetScalars()
         if scalars is None or scalars.GetNumberOfComponents() != 4:
-            raise RuntimeError("PyVTK no produjo un buffer RGBA para superponer.")
+            raise RuntimeError("PyVTK n’a pas produit de tampon RGBA pour la superposition.")
 
         rgba = np.frombuffer(scalars, dtype=np.uint8).reshape(
             self.height, self.width, 4
@@ -254,10 +276,20 @@ class PyVTKRenderer:
             BALL_MATERIALS["rubber"],
         )
         sphere_property = self.sphere_actor.GetProperty()
-        sphere_property.SetColor(*material["color"])
-        sphere_property.SetRoughness(
-            float(getattr(engine, "roughness", material["roughness"]))
-        )
+        roughness = float(getattr(engine, "roughness", material["roughness"]))
+        if getattr(engine, "material", "rubber") == "striped":
+            sphere_property.SetInterpolationToPhong()
+            sphere_property.SetColor(1.0, 1.0, 1.0)
+            sphere_property.SetAmbient(0.25)
+            sphere_property.SetDiffuse(0.75)
+            sphere_property.SetSpecular(0.3)
+            sphere_property.SetSpecularPower(max(4.0, (1.0 - roughness) * 96.0))
+            self.sphere_actor.SetTexture(self.striped_texture)
+        else:
+            sphere_property.SetInterpolationToPBR()
+            sphere_property.SetColor(*material["color"])
+            sphere_property.SetRoughness(roughness)
+            self.sphere_actor.SetTexture(None)
 
         light_position = np.array(
             [ball[0] - 60.0, ball[1] - 80.0, ball[2] + 180.0],
@@ -266,10 +298,14 @@ class PyVTKRenderer:
         self.light.SetPosition(*light_position)
         self.light.SetFocalPoint(*ball)
 
+        shadow_x, shadow_y, shadow_height = self._shadow_surface(
+            engine, light_position
+        )
         shadow_distance = light_position[2] - ball[2]
-        shadow_scale = light_position[2] / shadow_distance
-        shadow_x, shadow_y = self._shadow_position(engine, light_position)
-        self.shadow_actor.SetPosition(shadow_x, shadow_y, 0.01)
+        shadow_scale = (
+            light_position[2] - shadow_height
+        ) / shadow_distance
+        self.shadow_actor.SetPosition(shadow_x, shadow_y, shadow_height + 0.01)
         self.shadow_actor.SetScale(
             radius * shadow_scale * 1.5,
             radius * shadow_scale,
@@ -295,9 +331,9 @@ class PyVTKRenderer:
 
         contour = np.asarray(contour, dtype=np.float64).reshape(-1, 2)
         if len(contour) < 3 or not np.isfinite(contour).all():
-            raise ValueError("La huella del prisma requiere al menos tres puntos finitos.")
+            raise ValueError("L’empreinte du prisme doit contenir au moins trois points finis.")
         if not np.isfinite(height_cm):
-            raise ValueError("La altura del prisma debe ser finita.")
+            raise ValueError("La hauteur du prisme doit être une valeur finie.")
 
         if (
             self._prism_contour_cache is None
@@ -366,7 +402,7 @@ class PyVTKRenderer:
         self.prism_outline_actor.SetVisibility(True)
 
     @staticmethod
-    def _shadow_position(engine, light_position=None):
+    def _shadow_position(engine, light_position=None, shadow_height=0.0):
         ball = np.asarray(engine.pos, dtype=np.float64)
         if light_position is None:
             light_position = np.array(
@@ -374,13 +410,57 @@ class PyVTKRenderer:
                 dtype=np.float64,
             )
         shadow_distance = light_position[2] - ball[2]
+        height_fraction = (ball[2] - shadow_height) / shadow_distance
         shadow_x = ball[0] + (ball[0] - light_position[0]) * (
-            ball[2] / shadow_distance
+            height_fraction
         )
         shadow_y = ball[1] + (ball[1] - light_position[1]) * (
-            ball[2] / shadow_distance
+            height_fraction
         )
         return shadow_x, shadow_y
+
+    @staticmethod
+    def _shadow_surface(
+        engine,
+        light_position=None,
+        prism_contour_cm=None,
+        prism_height_cm=None,
+    ):
+        ball = np.asarray(engine.pos, dtype=np.float64)
+        if light_position is None:
+            light_position = np.array(
+                [ball[0] - 60.0, ball[1] - 80.0, ball[2] + 180.0],
+                dtype=np.float64,
+            )
+        if prism_contour_cm is None:
+            prism_contour_cm = getattr(engine, "prism_contour_cm", None)
+        if prism_height_cm is None:
+            prism_height_cm = getattr(engine, "prism_height_cm", 0.0)
+
+        shadow_height = 0.0
+        prism_height_cm = float(prism_height_cm)
+        if (
+            prism_contour_cm is not None
+            and prism_height_cm > 0.0
+            and ball[2] > prism_height_cm
+            and light_position[2] > prism_height_cm
+        ):
+            contour = np.asarray(prism_contour_cm, dtype=np.float32).reshape(-1, 2)
+            if len(contour) >= 3 and np.isfinite(contour).all():
+                candidate_x, candidate_y = PyVTKRenderer._shadow_position(
+                    engine, light_position, prism_height_cm
+                )
+                if cv2.pointPolygonTest(
+                    contour.reshape(-1, 1, 2),
+                    (float(candidate_x), float(candidate_y)),
+                    False,
+                ) >= 0:
+                    return candidate_x, candidate_y, prism_height_cm
+
+        shadow_x, shadow_y = PyVTKRenderer._shadow_position(
+            engine, light_position
+        )
+        return shadow_x, shadow_y, shadow_height
 
     @staticmethod
     def _camera_depth_cm(point_table_cm, engine):
@@ -391,6 +471,90 @@ class PyVTKRenderer:
             + engine.camera_translation_m
         )
         return float(point_camera_m[2] * 100.0)
+
+    @staticmethod
+    def _segment_intersects_prism(start, end, contour, height_cm):
+        start = np.asarray(start, dtype=np.float64).reshape(3)
+        end = np.asarray(end, dtype=np.float64).reshape(3)
+        polygon = np.asarray(contour, dtype=np.float64).reshape(-1, 2)
+        height_cm = float(height_cm)
+        if (
+            len(polygon) < 3
+            or not np.isfinite(start).all()
+            or not np.isfinite(end).all()
+            or not np.isfinite(polygon).all()
+            or not np.isfinite(height_cm)
+            or height_cm <= 0.0
+        ):
+            return False
+
+        direction = end - start
+        if abs(direction[2]) <= 1e-12:
+            if not 0.0 <= start[2] <= height_cm:
+                return False
+            lower_t, upper_t = 0.0, 1.0
+        else:
+            t_at_base = -start[2] / direction[2]
+            t_at_top = (height_cm - start[2]) / direction[2]
+            lower_t = max(0.0, min(t_at_base, t_at_top))
+            upper_t = min(1.0, max(t_at_base, t_at_top))
+            if lower_t >= upper_t:
+                return False
+
+        xy_start = start[:2] + direction[:2] * lower_t
+        xy_end = start[:2] + direction[:2] * upper_t
+        xy_direction = xy_end - xy_start
+        cuts = [0.0, 1.0]
+        for edge_start, edge_end in zip(polygon, np.roll(polygon, -1, axis=0)):
+            edge = edge_end - edge_start
+            denominator = (
+                xy_direction[0] * edge[1] - xy_direction[1] * edge[0]
+            )
+            if abs(denominator) <= 1e-12:
+                continue
+            offset = edge_start - xy_start
+            segment_t = (
+                offset[0] * edge[1] - offset[1] * edge[0]
+            ) / denominator
+            edge_t = (
+                offset[0] * xy_direction[1] - offset[1] * xy_direction[0]
+            ) / denominator
+            if 0.0 <= segment_t <= 1.0 and 0.0 <= edge_t <= 1.0:
+                cuts.append(float(segment_t))
+
+        contour_cv = polygon.astype(np.float32).reshape(-1, 1, 2)
+        for fraction in sorted(set(cuts)):
+            point = xy_start + xy_direction * fraction
+            if cv2.pointPolygonTest(
+                contour_cv, (float(point[0]), float(point[1])), False
+            ) >= 0:
+                hit_t = lower_t + (upper_t - lower_t) * fraction
+                if hit_t < 1.0 - 1e-6:
+                    return True
+
+        ordered_cuts = sorted(set(cuts))
+        for left, right in zip(ordered_cuts, ordered_cuts[1:]):
+            fraction = (left + right) * 0.5
+            point = xy_start + xy_direction * fraction
+            if cv2.pointPolygonTest(
+                contour_cv, (float(point[0]), float(point[1])), False
+            ) >= 0:
+                hit_t = lower_t + (upper_t - lower_t) * fraction
+                if hit_t < 1.0 - 1e-6:
+                    return True
+        return False
+
+    @staticmethod
+    def _camera_ray_intersects_prism(ball_table_cm, contour_cm, height_cm, engine):
+        camera_position_m = -engine.table_rotation.T @ engine.camera_translation_m
+        camera_position_cm = camera_position_m * 100.0
+        camera_position_cm[2] *= engine.height_axis_sign
+        return PyVTKRenderer._segment_intersects_prism(
+            camera_position_cm,
+            ball_table_cm,
+            contour_cm,
+            height_cm,
+        )
 
     @staticmethod
     def composite_layers(
@@ -404,7 +568,7 @@ class PyVTKRenderer:
     ):
         contour = np.asarray(occluder_contour, dtype=np.int32).reshape(-1, 1, 2)
         if len(contour) < 3:
-            raise ValueError("El contorno de oclusión debe tener al menos tres puntos.")
+            raise ValueError("Le contour d’occlusion doit contenir au moins trois points.")
 
         occluder_mask = np.zeros(frame.shape[:2], dtype=np.uint8)
         cv2.fillPoly(occluder_mask, [contour], 255)
@@ -439,15 +603,15 @@ class PyVTKRenderer:
         prism_height_cm=None,
     ):
         if not engine.table_mode:
-            raise ValueError("PyVTKRenderer requiere una pose calibrada de la mesa.")
+            raise ValueError("PyVTKRenderer nécessite une pose calibrée de la table.")
         if (
             engine.camera_matrix is None
             or engine.table_rotation is None
             or engine.camera_translation_m is None
         ):
-            raise ValueError("La pose ArUco y la matriz de cámara son necesarias para renderizar.")
+            raise ValueError("La pose ArUco et la matrice de caméra sont nécessaires au rendu.")
         if not self._thread.is_alive():
-            raise RuntimeError("El hilo dedicado de renderizado PyVTK ya no está activo.")
+            raise RuntimeError("Le fil de rendu PyVTK n’est plus actif.")
 
         height, width = frame.shape[:2]
         occlude_ball = False
@@ -462,14 +626,29 @@ class PyVTKRenderer:
             if np.isfinite(occluder_depth) and occluder_depth > 0.0:
                 occluder = np.asarray(occluder_contour, dtype=np.int32).reshape(-1, 1, 2)
                 if len(occluder) < 3:
-                    raise ValueError("El contorno del objeto debe tener al menos tres puntos.")
+                    raise ValueError("Le contour de l’objet doit contenir au moins trois points.")
                 ball_table_cm = np.asarray(engine.pos, dtype=np.float64).copy()
                 ball_depth = self._camera_depth_cm(ball_table_cm, engine)
-                shadow_x, shadow_y = self._shadow_position(engine)
-                shadow_depth = self._camera_depth_cm(
-                    [shadow_x, shadow_y, 0.0], engine
-                )
                 occlude_ball = ball_depth > occluder_depth
+                if (
+                    prism_contour_cm is not None
+                    and prism_height_cm is not None
+                    and float(prism_height_cm) > 0.0
+                ):
+                    occlude_ball = occlude_ball or self._camera_ray_intersects_prism(
+                        ball_table_cm,
+                        prism_contour_cm,
+                        prism_height_cm,
+                        engine,
+                    )
+                shadow_x, shadow_y, shadow_height = self._shadow_surface(
+                    engine,
+                    prism_contour_cm=prism_contour_cm,
+                    prism_height_cm=prism_height_cm,
+                )
+                shadow_depth = self._camera_depth_cm(
+                    [shadow_x, shadow_y, shadow_height], engine
+                )
                 occlude_shadow = shadow_depth > occluder_depth
                 if not occlude_ball and not occlude_shadow:
                     occluder = None
@@ -514,9 +693,9 @@ class PyVTKRenderer:
             )
         )
         if not completed.wait(timeout=30.0):
-            raise TimeoutError("PyVTK no terminó el renderizado dentro del tiempo esperado.")
+            raise TimeoutError("PyVTK n’a pas terminé le rendu dans le délai prévu.")
         if "error" in result:
-            raise RuntimeError("Falló el renderizado de la pelota con PyVTK.") from result["error"]
+            raise RuntimeError("Le rendu de la balle avec PyVTK a échoué.") from result["error"]
 
         if occluder is not None:
             self.composite_layers(

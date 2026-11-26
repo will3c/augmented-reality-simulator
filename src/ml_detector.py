@@ -2,6 +2,90 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
+COCO_LABELS_FR_CA = {
+    "person": "personne",
+    "bicycle": "vélo",
+    "car": "voiture",
+    "motorcycle": "moto",
+    "airplane": "avion",
+    "bus": "autobus",
+    "train": "train",
+    "truck": "camion",
+    "boat": "bateau",
+    "traffic light": "feu de circulation",
+    "fire hydrant": "borne-fontaine",
+    "stop sign": "panneau d’arrêt",
+    "parking meter": "parcomètre",
+    "bench": "banc",
+    "bird": "oiseau",
+    "cat": "chat",
+    "dog": "chien",
+    "horse": "cheval",
+    "sheep": "mouton",
+    "cow": "vache",
+    "elephant": "éléphant",
+    "bear": "ours",
+    "zebra": "zèbre",
+    "giraffe": "girafe",
+    "backpack": "sac à dos",
+    "umbrella": "parapluie",
+    "handbag": "sac à main",
+    "tie": "cravate",
+    "suitcase": "valise",
+    "frisbee": "disque volant",
+    "skis": "skis",
+    "snowboard": "planche à neige",
+    "sports ball": "ballon de sport",
+    "kite": "cerf-volant",
+    "baseball bat": "bâton de baseball",
+    "baseball glove": "gant de baseball",
+    "skateboard": "planche à roulettes",
+    "surfboard": "planche de surf",
+    "tennis racket": "raquette de tennis",
+    "bottle": "bouteille",
+    "wine glass": "verre à vin",
+    "cup": "tasse",
+    "fork": "fourchette",
+    "knife": "couteau",
+    "spoon": "cuillère",
+    "bowl": "bol",
+    "banana": "banane",
+    "apple": "pomme",
+    "sandwich": "sandwich",
+    "orange": "orange",
+    "broccoli": "brocoli",
+    "carrot": "carotte",
+    "hot dog": "hot-dog",
+    "pizza": "pizza",
+    "donut": "beigne",
+    "cake": "gâteau",
+    "chair": "chaise",
+    "couch": "sofa",
+    "potted plant": "plante en pot",
+    "bed": "lit",
+    "dining table": "table de salle à manger",
+    "toilet": "toilette",
+    "tv": "téléviseur",
+    "laptop": "ordinateur portable",
+    "mouse": "souris",
+    "remote": "télécommande",
+    "keyboard": "clavier",
+    "cell phone": "téléphone cellulaire",
+    "microwave": "four à micro-ondes",
+    "oven": "four",
+    "toaster": "grille-pain",
+    "sink": "évier",
+    "refrigerator": "réfrigérateur",
+    "book": "livre",
+    "clock": "horloge",
+    "vase": "vase",
+    "scissors": "ciseaux",
+    "teddy bear": "ourson en peluche",
+    "hair drier": "séchoir à cheveux",
+    "toothbrush": "brosse à dents",
+}
+
+
 class MLDetector:
     def __init__(self, model_name="yolov8n-seg.pt", conf_thresh=0.35):
         self.model = YOLO(model_name)
@@ -25,7 +109,8 @@ class MLDetector:
         for idx, box in enumerate(boxes):
             conf = float(box.conf[0].item())
             cls_id = int(box.cls[0].item())
-            label = self.model.names[cls_id]
+            model_label = str(self.model.names[cls_id])
+            label = COCO_LABELS_FR_CA.get(model_label.lower(), "Objet détecté")
 
             x1, y1, x2, y2 = map(int, box.xyxy[0].tolist())
             x1, y1 = max(0, x1), max(0, y1)
@@ -60,7 +145,8 @@ class MLDetector:
                 "centroid": (cx, cy),
                 "bbox": (bx, by, bw_tight, bh_tight),
                 "area": cv2.contourArea(cnt),
-                "label": f"{label} {conf:.2f}"
+                "label": label,
+                "confidence": conf,
             })
 
         return valid_obstacles, None

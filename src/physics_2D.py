@@ -10,7 +10,7 @@ class PhysicsEngine2D:
         self.radius_px = 15.0
         self.active = False
         self.pos = np.array([320.0, 40.0], dtype=np.float32)   # Coordenadas (u, v) en px
-        self.vel = np.array([0.0, 30.0], dtype=np.float32)     # Velocidad en pantalla (vu, vv)
+        self.vel = np.array([0.0, 0.0], dtype=np.float32)     # Velocidad en pantalla (vu, vv)
         
         # Parámetros para vistas cénitales (TOP/BOTTOM)
         self.depth_z = 0.0          # Profundidad virtual Z (0 = nivel cámara)
@@ -19,10 +19,18 @@ class PhysicsEngine2D:
         self.current_radius = 20.0  # Radio dinámico según la escala de profundidad
 
         self.gravity = 980.0        # Gravedad
+        self.pixels_per_cm = 1.0
         self.restitution = 0.88     # Coeficiente de rebote (0.0 a 1.0)
         self.friction = 0.96
 
-    def spawn_ball(self, u, v, state):
+    def spawn_ball(
+        self,
+        u,
+        v,
+        state,
+        initial_speed_cm_s=0.0,
+        launch_angle_deg=0.0,
+    ):
         """Inicializa la pelota guardando también la profundidad del plano calibrado."""
         self.pos = np.array([float(u), float(v)], dtype=np.float32)
         camera_side = getattr(state, "camera_side", "FRONTAL") if state is not None else "FRONTAL"
@@ -34,27 +42,26 @@ class PhysicsEngine2D:
                 self.plane_z_cm = getattr(state, "saved_plane_z", 80.0)
             else:
                 self.plane_z_cm = getattr(state, "last_valid_depth_z", 80.0)
-        
+
+        speed = max(0.0, float(initial_speed_cm_s))
+        angle = np.deg2rad(float(launch_angle_deg))
+        horizontal_speed_px = (
+            speed * np.sin(angle) * float(self.pixels_per_cm)
+        )
+        falling_speed_cm = speed * np.cos(angle)
         side = str(camera_side).upper()
         if side in ["TOP", "BOTTOM"]:
             self.depth_z = 0.0
-            self.vel_z = 60.0
-            self.vel = np.array([0.0, 0.0], dtype=np.float32)
+            self.vel_z = falling_speed_cm
+            self.vel = np.array([horizontal_speed_px, 0.0], dtype=np.float32)
         else:
-            self.vel = np.array([0.0, 30.0], dtype=np.float32)
-            self.depth_z = 0.0
-            self.vel_z = 0.0
-
-        self.active = True
-        
-        if camera_side in ["TOP", "BOTTOM"]:
-            # Vista superior: cae hacia el fondo de la pantalla (Z)
-            self.depth_z = 0.0
-            self.vel_z = 60.0
-            self.vel = np.array([0.0, 0.0], dtype=np.float32)
-        else:
-            # Vista lateral/frontal: cae verticalmente en la pantalla (V)
-            self.vel = np.array([0.0, 30.0], dtype=np.float32)
+            self.vel = np.array(
+                [
+                    horizontal_speed_px,
+                    falling_speed_cm * float(self.pixels_per_cm),
+                ],
+                dtype=np.float32,
+            )
             self.depth_z = 0.0
             self.vel_z = 0.0
 

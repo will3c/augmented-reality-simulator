@@ -10,6 +10,8 @@ class PhysicsEngine:
         self.mode_3d = False
         self._gravity = 980.0
         self._restitution = 0.88
+        self.initial_speed_cm_s = 0.0
+        self.launch_angle_deg = 0.0
         self.engine_2d.gravity = self._gravity
         self.engine_2d.restitution = self._restitution
         self.engine_3d.gravity_magnitude = self._gravity
@@ -96,13 +98,13 @@ class PhysicsEngine:
             )
             if depth_z is None or depth_z <= 0.0:
                 raise ValueError(
-                    "No hay profundidad ArUco disponible. Detecte o calibre el marcador, o escriba una profundidad."
+                    "Aucune profondeur ArUco n’est disponible. Détectez ou étalonnez le marqueur, ou saisissez une profondeur."
                 )
             rvec = getattr(state, "saved_rvec", None) if is_calibrated else getattr(state, "last_rvec", None)
             tvec = getattr(state, "saved_tvec", None) if is_calibrated else getattr(state, "last_tvec", None)
             if rvec is None or tvec is None:
                 raise ValueError(
-                    "Se necesita una pose ArUco válida para calcular la altura del clic respecto a la mesa."
+                    "Une pose ArUco valide est nécessaire pour calculer la hauteur du clic par rapport à la table."
                 )
             frame_shape = getattr(state, "last_frame_shape", (480, 640))
             camera_matrix = (
@@ -118,7 +120,7 @@ class PhysicsEngine:
                 )
             if camera_matrix is None:
                 raise ValueError(
-                    "No hay una matriz de cámara válida para calcular la altura del clic."
+                    "Aucune matrice de caméra valide n’est disponible pour calculer la hauteur du clic."
                 )
             focal_px = float(camera_matrix[0, 0])
             camera_side = (
@@ -140,9 +142,47 @@ class PhysicsEngine:
                 locked_target=locked_target,
                 camera_matrix=camera_matrix,
                 camera_depth_cm=depth_z,
+                initial_speed_cm_s=self.initial_speed_cm_s,
+                launch_angle_deg=self.launch_angle_deg,
             )
         else:
-            self.engine_2d.spawn_ball(u, v, state=state)
+            is_calibrated = getattr(state, "is_calibrated", False)
+            raw_depth = (
+                getattr(state, "saved_plane_z", None)
+                if is_calibrated
+                else getattr(state, "last_valid_depth_z", None)
+            )
+            depth_cm = None if raw_depth is None else float(raw_depth)
+            if depth_cm is not None and depth_cm < 10.0:
+                depth_cm *= 100.0
+            camera_matrix = (
+                getattr(state, "saved_camera_matrix", None)
+                if is_calibrated
+                else None
+            )
+            if camera_matrix is None:
+                camera_matrix = getattr(
+                    getattr(state, "estimator", None),
+                    "cam_matrix",
+                    None,
+                )
+            focal_px = (
+                float(camera_matrix[0, 0])
+                if camera_matrix is not None
+                else float(getattr(state, "focal_length_px", 800.0))
+            )
+            self.engine_2d.pixels_per_cm = (
+                focal_px / depth_cm
+                if depth_cm is not None and depth_cm > 0.0
+                else 1.0
+            )
+            self.engine_2d.spawn_ball(
+                u,
+                v,
+                state=state,
+                initial_speed_cm_s=self.initial_speed_cm_s,
+                launch_angle_deg=self.launch_angle_deg,
+            )
 
     def update(self, dt, camera_side="FRONTAL", locked_target=None, frame_shape=(480, 640)):        
         if self.mode_3d:

@@ -45,7 +45,7 @@ class ObstacleDetector:
                     "centroid": (cx, cy),
                     "bbox": (x, y, bw, bh),
                     "area": area,
-                    "label": f"Contour {len(valid_obstacles) + 1}"
+                    "label": f"Contour détecté {len(valid_obstacles) + 1}"
                 })
 
         return valid_obstacles, thresh_clean
