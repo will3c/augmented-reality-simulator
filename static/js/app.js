@@ -3,6 +3,18 @@ let currentCameraSide = "FRONTAL";
 let currentActiveTool = "DETECT";
 let isObjectLocked = false;
 let calibrationActionVersion = 0;
+let latestArucoDepthCm = null;
+
+function formatNumber(value, digits = 1) {
+    return new Intl.NumberFormat("fr-CA", {
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits
+    }).format(Number(value));
+}
+
+function formatTelemetryValue(value) {
+    return String(value).replace(/(\d)\.(\d)/g, "$1,$2");
+}
 
 window.globalCalibration = {
     focal: 800,
@@ -29,48 +41,137 @@ window.MathJax = {
 
 window.renderCalibrationUI = function() {
     const cal = window.globalCalibration;
+    const calibrationComplete = Boolean(cal.isCalibrated);
+    const systemStatus = document.getElementById("systemStatus");
+    if (systemStatus) {
+        systemStatus.textContent = cal.isTracking
+            ? "Calibration en cours"
+            : calibrationComplete
+                ? "Système calibré"
+                : "Calibration requise";
+    }
     
     const focalElem = document.getElementById("savedFocalVal");
-    if (focalElem) focalElem.textContent = `${cal.focal} px`;
+    if (focalElem) focalElem.textContent = `${formatNumber(cal.focal, 0)} px`;
 
     const sizeElem = document.getElementById("savedSizeVal");
-    if (sizeElem) sizeElem.textContent = `${Number(cal.size).toFixed(1)} cm`;
+    if (sizeElem) sizeElem.textContent = `${formatNumber(cal.size)} cm`;
 
     const tiltElem = document.getElementById("savedTiltVal");
     if (tiltElem) {
-        tiltElem.textContent = `${Number(cal.tilt).toFixed(1)}°`;
-        tiltElem.style.color = ""; // Restablecer color predeterminado
+        tiltElem.textContent = `${formatNumber(cal.tilt)}°`;
+        tiltElem.style.color = "";
     }
 
     const sideElem = document.getElementById("savedSideVal");
     const sideLabels = {
-        FRONTAL: "FRONTALE",
-        TOP: "SUPÉRIEURE",
-        RIGHT: "DROITE",
-        LEFT: "GAUCHE"
+        FRONTAL: "DE FACE",
+        TOP: "DU DESSUS",
+        RIGHT: "À DROITE",
+        LEFT: "À GAUCHE"
     };
     if (sideElem) sideElem.textContent = sideLabels[cal.side] || cal.side;
 
     const calibrationTitle = document.getElementById("calibrationStateTitle");
     if (calibrationTitle) {
         calibrationTitle.textContent = cal.isTracking
-            ? "📡 Calibration en direct"
+            ? "📡 Calibration en cours"
             : cal.isCalibrated
-                ? "📌 Calibration mémorisée"
-                : "📌 Valeurs de calibration";
+                ? "📌 Calibration enregistrée"
+                : "📌 Paramètres de calibration";
     }
 
     const calibrationButton = document.getElementById("applyConfigBtn");
     if (calibrationButton) {
         calibrationButton.textContent = cal.isTracking
             ? "⏹ Terminer la calibration"
-            : "▶️ Démarrer la calibration";
+            : calibrationComplete
+                ? "▶️ Recommencer la calibration"
+                : "▶️ Démarrer la calibration";
+    }
+
+    const detectionButton = document.getElementById("toolDetectBtn");
+    if (detectionButton) {
+        detectionButton.disabled = !calibrationComplete;
+        detectionButton.classList.toggle("disabled", !calibrationComplete);
+        detectionButton.title = calibrationComplete
+            ? ""
+            : "Terminez la calibration pour activer la détection.";
+    }
+
+    const physicsButton = document.getElementById("toolBallBtn");
+    if (physicsButton) {
+        physicsButton.disabled = !calibrationComplete || !isObjectLocked;
+        physicsButton.classList.toggle(
+            "disabled",
+            !calibrationComplete || !isObjectLocked
+        );
+        physicsButton.title = !calibrationComplete
+            ? "Terminez la calibration pour activer la simulation."
+            : isObjectLocked
+                ? ""
+                : "Sélectionnez un objet avant de lancer la simulation.";
+    }
+
+    document.querySelectorAll(
+        "#tabBtnAlgo, #tabBtnSelect, #btnMode2D, #btnMode3D, "
+        + "#gravityInput, #initialSpeedInput, #launchAngleInput, "
+        + "#restitutionInput, #cameraDepthInput, "
+        + "#objectHeightInput, #ballMaterialSelect, #ballRoughnessInput, "
+        + "#prismVisibleInput, #physicsPanel button:not(#resetPhysicsBallBtn)"
+    ).forEach(control => {
+        control.disabled = !calibrationComplete;
+    });
+
+    [
+        "ballMaterialSelect",
+        "ballRoughnessInput",
+        "restitutionInput",
+        "prismVisibleInput",
+    ].forEach(id => {
+        const control = document.getElementById(id);
+        if (control) {
+            control.disabled =
+                !calibrationComplete
+                || currentProjectionMode !== "3D"
+                || !isObjectLocked;
+        }
+    });
+
+    if (!calibrationComplete) {
+        ["objectWidth3DInput", "objectDepth3DInput"].forEach(id => {
+            const input = document.getElementById(id);
+            if (input) input.disabled = true;
+        });
+    }
+
+    const segmentationSelect = document.getElementById("segModeSelect");
+    if (segmentationSelect) {
+        segmentationSelect.disabled = !calibrationComplete;
+    }
+
+    const detectionAvailability = document.getElementById("detectionAvailability");
+    if (detectionAvailability) {
+        detectionAvailability.hidden = calibrationComplete;
+    }
+
+    const calibrationGateStatus = document.getElementById("calibrationGateStatus");
+    if (calibrationGateStatus) {
+        calibrationGateStatus.textContent = cal.isTracking
+            ? "Détectez le marqueur ArUco, puis terminez la calibration pour déverrouiller les autres commandes."
+            : calibrationComplete
+                ? "Calibration terminée. Les commandes de détection et de simulation sont déverrouillées."
+                : "Terminez la calibration pour déverrouiller les commandes de détection et de simulation.";
+        calibrationGateStatus.hidden = calibrationComplete;
     }
 };
 
 window.switchTool = function(toolName) {
+    if (toolName === "PHYSICS" && !window.globalCalibration.isCalibrated) {
+        return;
+    }
     if (toolName === "PHYSICS" && !isObjectLocked) {
-        console.warn("[JS] Impossible d’activer la simulation physique sans objet verrouillé.");
+        console.warn("[JS] Sélectionnez un objet avant d’activer la simulation.");
         return;
     }
 
@@ -107,6 +208,13 @@ window.switchTool = function(toolName) {
 };
 
 window.switchTab = function(targetTabId) {
+    if (
+        !window.globalCalibration.isCalibrated
+        && targetTabId !== "tabCalibration"
+    ) {
+        return;
+    }
+
     const tabs = ["tabCalibration", "tabAlgorithms", "tabSelectedObject"];
     tabs.forEach(tabId => {
         const content = document.getElementById(tabId);
@@ -132,41 +240,212 @@ window.switchTab = function(targetTabId) {
 };
 
 window.setProjectionMode = function(mode) {
+    if (
+        !window.globalCalibration.isCalibrated
+        || !["2D", "3D"].includes(mode)
+    ) {
+        return;
+    }
+
+    const previousMode = currentProjectionMode;
     currentProjectionMode = mode;
     const btn2D = document.getElementById("btnMode2D");
     const btn3D = document.getElementById("btnMode3D");
-    const panel2D = document.getElementById("panel2DControls");
-    const panel3D = document.getElementById("panel3DControls");
+    const threeDTabs = document.getElementById("projection3DTabs");
+    const prismPanel = document.getElementById("panel3DPrism");
+    const ballPanel = document.getElementById("panel3DBall");
+
+    if (mode === "3D") {
+        syncArucoDepthInput(latestArucoDepthCm);
+    }
 
     if (mode === "2D") {
         if (btn2D) btn2D.classList.add("active");
         if (btn3D) btn3D.classList.remove("active");
-        if (panel2D) {
-            panel2D.classList.remove("hidden");
-            panel2D.style.display = "block";
-        }
-        if (panel3D) {
-            panel3D.classList.add("hidden");
-            panel3D.style.display = "none";
-        }
+        if (threeDTabs) threeDTabs.hidden = true;
+        if (prismPanel) prismPanel.hidden = true;
+        if (ballPanel) ballPanel.hidden = true;
     } else {
         if (btn3D) btn3D.classList.add("active");
         if (btn2D) btn2D.classList.remove("active");
-        if (panel3D) {
-            panel3D.classList.remove("hidden");
-            panel3D.style.display = "block";
-        }
-        if (panel2D) {
-            panel2D.classList.add("hidden");
-            panel2D.style.display = "none";
-        }
+        if (threeDTabs) threeDTabs.hidden = false;
+        window.switch3DTab("panel3DPrism");
     }
 
+    window.renderCalibrationUI();
     fetch("/api/projection", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ projection_mode: mode, camera_side: currentCameraSide })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de modifier le mode de projection.");
+            }
+        })
+        .catch(error => {
+            const status = document.getElementById("physicsDropStatus");
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors du changement de mode de projection]", error);
+            if (previousMode !== mode) {
+                currentProjectionMode = previousMode;
+                window.setProjectionMode(previousMode);
+            }
+        });
+};
+
+window.switch3DTab = function(targetPanelId) {
+    if (
+        !window.globalCalibration.isCalibrated
+        || currentProjectionMode !== "3D"
+        || !["panel3DPrism", "panel3DBall"].includes(targetPanelId)
+    ) {
+        return;
+    }
+
+    const selectedButtonId =
+        targetPanelId === "panel3DPrism" ? "tabBtnPrism3D" : "tabBtnBall3D";
+    ["panel3DPrism", "panel3DBall"].forEach(panelId => {
+        const panel = document.getElementById(panelId);
+        if (panel) {
+            const hidden = panelId !== targetPanelId;
+            panel.hidden = hidden;
+            panel.classList.toggle("hidden", hidden);
+        }
     });
+    ["tabBtnPrism3D", "tabBtnBall3D"].forEach(buttonId => {
+        const button = document.getElementById(buttonId);
+        if (!button) return;
+        const selected = buttonId === selectedButtonId;
+        button.classList.toggle("active", selected);
+        button.setAttribute("aria-selected", String(selected));
+    });
+};
+
+window.markCameraDepthEdited = function() {
+    const input = document.getElementById("cameraDepthInput");
+    input.dataset.manuallyEdited = "true";
+    const status = document.getElementById("cameraDepthStatus");
+    status.textContent = "La profondeur saisie servira à calculer la position 3D du clic.";
+    status.style.color = "";
+};
+
+function syncArucoDepthInput(depthCm) {
+    const input = document.getElementById("cameraDepthInput");
+    const status = document.getElementById("cameraDepthStatus");
+    const depth = Number(depthCm);
+    latestArucoDepthCm =
+        Number.isFinite(depth) && depth > 0 && depth <= 500 ? depth : null;
+
+    if (input.dataset.manuallyEdited === "true") {
+        return;
+    }
+    if (latestArucoDepthCm === null) {
+        input.value = "";
+        status.textContent = "Aucune profondeur ArUco disponible. Détectez ou calibrez le marqueur, ou saisissez une profondeur.";
+        status.style.color = "";
+        return;
+    }
+
+    input.value = latestArucoDepthCm.toFixed(1);
+    status.textContent = "Valeur par défaut : profondeur Z mesurée par rapport au marqueur ArUco.";
+    status.style.color = "";
+}
+
+window.updateObjectHeight = function() {
+    const input = document.getElementById("objectHeightInput");
+    const status = document.getElementById("objectHeightStatus");
+    const rawHeight = input.value.trim();
+    const heightCm = rawHeight === "" ? NaN : Number(rawHeight);
+
+    if (!isObjectLocked || currentProjectionMode !== "3D") {
+        return;
+    }
+    if (!Number.isFinite(heightCm) || heightCm < 0 || heightCm > 500) {
+        input.setCustomValidity("Saisissez une hauteur entre 0 et 500 cm.");
+        input.reportValidity();
+        status.textContent = "Hauteur invalide : saisissez une valeur de 0 à 500 cm.";
+        status.style.color = "#f85149";
+        return;
+    }
+
+    input.setCustomValidity("");
+    status.textContent = "Mise à jour de la hauteur du prisme…";
+    status.style.color = "";
+    fetch("/api/physics/object-height", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ height_cm: heightCm })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de mettre à jour la hauteur.");
+            }
+            return data;
+        })
+        .then(data => {
+            status.textContent = `Hauteur du prisme : ${formatNumber(data.height_cm)} cm`;
+            status.style.color = "#3fb950";
+        })
+        .catch(error => {
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors de la mise à jour de la hauteur de l’objet]", error);
+        });
+};
+
+window.updateObjectFootprint = function() {
+    const widthInput = document.getElementById("objectWidth3DInput");
+    const depthInput = document.getElementById("objectDepth3DInput");
+    const status = document.getElementById("objectFootprintStatus");
+    const widthCm = Number(widthInput.value);
+    const depthCm = Number(depthInput.value);
+    const maxWidth = Number(widthInput.max);
+    const maxDepth = Number(depthInput.max);
+
+    if (!isObjectLocked || currentProjectionMode !== "3D") {
+        return;
+    }
+    if (
+        !Number.isFinite(widthCm)
+        || !Number.isFinite(depthCm)
+        || widthCm <= 0
+        || depthCm <= 0
+        || widthCm > maxWidth
+        || depthCm > maxDepth
+    ) {
+        status.textContent = "La largeur et la profondeur doivent être supérieures à 0 et ne pas dépasser les dimensions détectées.";
+        status.style.color = "#f85149";
+        return;
+    }
+
+    status.textContent = "Mise à jour de l’empreinte du prisme…";
+    status.style.color = "";
+    fetch("/api/physics/object-footprint", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ width_cm: widthCm, depth_cm: depthCm })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de mettre à jour l’empreinte.");
+            }
+            return data;
+        })
+        .then(data => {
+            status.textContent =
+                `Empreinte : ${formatNumber(data.width_cm)} × ${formatNumber(data.depth_cm)} cm; ancrée au point le plus bas de l’objet.`;
+            status.style.color = "#3fb950";
+        })
+        .catch(error => {
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors de la mise à jour de l’empreinte du prisme]", error);
+        });
 };
 
 window.setCameraSide2D = function(side) {
@@ -179,6 +458,9 @@ window.setCameraSide2D = function(side) {
 };
 
 window.changeSegMode = function() {
+    if (!window.globalCalibration.isCalibrated) {
+        return;
+    }
     const selectedMode = document.getElementById("segModeSelect")?.value || "YOLO";
     const otsuContainer = document.getElementById('otsuPreviewContainer');
     const otsuFeedImg = document.getElementById('otsuFeed');
@@ -199,11 +481,11 @@ window.changeSegMode = function() {
         body: JSON.stringify({ mode: selectedMode })
     })
     .then(res => {
-        if (!res.ok) throw new Error("Erreur lors du changement de mode.");
+        if (!res.ok) throw new Error("Impossible de modifier la méthode de segmentation.");
         return res.json();
     })
     .then(data => {
-        console.log(`Le mode de détection a changé pour : ${selectedMode}`);
+        console.log(`La méthode de détection est maintenant ${selectedMode}.`);
         window.resetSelectionUI();
     })
     .catch(err => console.error("[Erreur lors du changement de mode]", err));
@@ -231,7 +513,7 @@ window.applyCalibrationAndReset = async function() {
             });
             const configData = await configResponse.json();
             if (!configResponse.ok) {
-                throw new Error(configData.message || "Impossible d’appliquer la configuration caméra.");
+                throw new Error(configData.message || "Impossible d’appliquer les paramètres de la caméra.");
             }
         }
 
@@ -258,29 +540,408 @@ window.applyCalibrationAndReset = async function() {
         }
     } finally {
         if (calibrationButton) calibrationButton.disabled = false;
+        window.renderCalibrationUI();
     }
 };
 
+function syncRestitutionInput(value) {
+    const input = document.getElementById("restitutionInput");
+    if (input && document.activeElement !== input) {
+        input.value = Number(value).toFixed(2);
+    }
+}
+
+function renderBallMaterialStatus(label, roughness, restitution) {
+    const status = document.getElementById("ballMaterialStatus");
+    status.textContent =
+        `${label} — rugosité : ${formatNumber(roughness, 2)}; élasticité : ${formatNumber(restitution, 2)}.`;
+    status.style.color = "#3fb950";
+}
+
+function formatMetricPosition(position, dimensions) {
+    if (
+        !Array.isArray(position)
+        || position.length < dimensions
+        || !position.slice(0, dimensions).every(value => Number.isFinite(Number(value)))
+    ) {
+        return "-- cm";
+    }
+
+    return `(${position.slice(0, dimensions).map(value => formatNumber(value)).join("; ")}) cm`;
+}
+
+function formatMetricDimension(value) {
+    return value !== null && value !== undefined && Number.isFinite(Number(value))
+        ? formatNumber(value)
+        : "--";
+}
+
+function updateObstacleMetricTelemetry(data) {
+    const positionLabel = document.getElementById("objMetricPositionLabel");
+    const positionValue = document.getElementById("objMetricPosition");
+    const dimensionsLabel = document.getElementById("objMetricDimensionsLabel");
+    const dimensionsValue = document.getElementById("objMetricDimensions");
+    const is3D = data.projection_mode === "3D";
+    const target = data.target;
+    const axialDepthValue = document.getElementById("objAxialDepth");
+    if (axialDepthValue) {
+        axialDepthValue.textContent =
+            target?.depth_cm != null && Number.isFinite(Number(target.depth_cm))
+                ? `${formatNumber(target.depth_cm)} cm`
+                : "-- cm";
+    }
+
+    positionLabel.textContent = is3D
+        ? "Position par rapport à la caméra (X, Y, Z) :"
+        : "Position sur la table (X, Y) :";
+    dimensionsLabel.textContent = is3D
+        ? "Dimensions du prisme (L, P, H) :"
+        : "Dimensions de l’objet (H, L) :";
+
+    if (!target || target.unit !== "cm") {
+        positionValue.textContent = "-- cm";
+        dimensionsValue.textContent = "-- cm";
+        return;
+    }
+
+    positionValue.textContent = formatMetricPosition(
+        is3D ? target.position_camera_cm : target.position_table_cm,
+        is3D ? 3 : 2
+    );
+    if (is3D) {
+        const height = target.height_cm ?? data.prism?.height_cm;
+        dimensionsValue.textContent =
+            `L ${formatMetricDimension(target.base_width_cm)}; `
+            + `P ${formatMetricDimension(target.base_depth_cm)}; `
+            + `H ${formatMetricDimension(height)} cm`;
+    } else {
+        dimensionsValue.textContent =
+            `H ${formatMetricDimension(target.h_cm)}; `
+            + `L ${formatMetricDimension(target.w_cm)} cm`;
+    }
+}
+
+window.updateOverlayVisibility = function(setting, visible) {
+    const checkboxId = setting === "selected_object"
+        ? "selectedObjectOverlayInput"
+        : "arucoAxesVisibleInput";
+    const checkbox = document.getElementById(checkboxId);
+    if (!checkbox || !["selected_object", "aruco_axes"].includes(setting)) {
+        return;
+    }
+
+    const previousValue = checkbox.dataset.savedVisible;
+    checkbox.disabled = true;
+    fetch("/api/overlay-visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [setting]: visible })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de modifier l’affichage.");
+            }
+            return data;
+        })
+        .then(data => {
+            const savedValue = setting === "selected_object"
+                ? data.selected_object
+                : data.aruco_axes;
+            checkbox.dataset.savedVisible = String(savedValue);
+            checkbox.checked = savedValue;
+        })
+        .catch(error => {
+            if (previousValue !== undefined) {
+                checkbox.checked = previousValue === "true";
+            }
+            const feedback = document.getElementById("calibrationFeedback");
+            if (feedback) {
+                feedback.textContent = error.message;
+                feedback.style.color = "#f85149";
+                feedback.hidden = false;
+            }
+            console.error("[Error al cambiar superposición]", error);
+        })
+        .finally(() => {
+            checkbox.disabled = false;
+        });
+};
+
 window.updatePhysicsParams = function() {
-    const g = document.getElementById("gravityInput")?.value || "980";
-    const rest = document.getElementById("restitutionInput")?.value || "0.75";
+    if (!window.globalCalibration.isCalibrated) {
+        return;
+    }
+
+    const g = Number(document.getElementById("gravityInput")?.value || 980);
+    const rest = Number(document.getElementById("restitutionInput")?.value || 0.88);
+    const initialSpeed = Number(
+        document.getElementById("initialSpeedInput")?.value || 0
+    );
+    const launchAngle = Number(
+        document.getElementById("launchAngleInput")?.value || 0
+    );
+
+    if (
+        !Number.isFinite(initialSpeed)
+        || initialSpeed < 0
+        || initialSpeed > 500
+        || !Number.isFinite(launchAngle)
+        || launchAngle < -180
+        || launchAngle > 180
+    ) {
+        const status = document.getElementById("physicsDropStatus");
+        status.textContent =
+            "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+        status.style.color = "#f85149";
+        return;
+    }
 
     fetch("/api/physics/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gravity: parseFloat(g), restitution: parseFloat(rest) })
-    });
+        body: JSON.stringify({
+            gravity: g,
+            restitution: rest,
+            initial_speed_cm_s: initialSpeed,
+            launch_angle_deg: launchAngle
+        })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de mettre à jour les paramètres physiques.");
+            }
+            return data;
+        })
+        .then(data => {
+            syncRestitutionInput(data.restitution);
+            document.getElementById("initialSpeedInput").value =
+                String(data.initial_speed_cm_s);
+            document.getElementById("launchAngleInput").value =
+                String(data.launch_angle_deg);
+            if (currentProjectionMode === "3D") {
+                const materialSelect = document.getElementById("ballMaterialSelect");
+                const roughnessInput = document.getElementById("ballRoughnessInput");
+                renderBallMaterialStatus(
+                    materialSelect.options[materialSelect.selectedIndex].textContent,
+                    Number(roughnessInput.value),
+                    data.restitution
+                );
+            }
+        })
+        .catch(error => {
+            const status = document.getElementById("physicsDropStatus");
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors de la mise à jour des paramètres physiques]", error);
+        });
+};
+
+window.updateBallMaterial = function() {
+    const select = document.getElementById("ballMaterialSelect");
+    const status = document.getElementById("ballMaterialStatus");
+    if (
+        !window.globalCalibration.isCalibrated
+        || currentProjectionMode !== "3D"
+    ) {
+        return;
+    }
+
+    const previousMaterial = select.dataset.savedMaterial || "rubber";
+    fetch("/api/physics/material", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ material: select.value })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de modifier le matériau de la balle.");
+            }
+            return data;
+        })
+        .then(data => {
+            select.dataset.savedMaterial = data.material;
+            const roughnessInput = document.getElementById("ballRoughnessInput");
+            roughnessInput.value = Number(data.roughness).toFixed(2);
+            roughnessInput.dataset.savedRoughness = roughnessInput.value;
+            syncRestitutionInput(data.restitution);
+            renderBallMaterialStatus(data.label, data.roughness, data.restitution);
+        })
+        .catch(error => {
+            select.value = previousMaterial;
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors du changement de matériau]", error);
+        });
+};
+
+window.updatePrismVisibility = function() {
+    const input = document.getElementById("prismVisibleInput");
+    const status = document.getElementById("prismVisibilityStatus");
+    if (
+        !window.globalCalibration.isCalibrated
+        || currentProjectionMode !== "3D"
+    ) {
+        return;
+    }
+
+    const previousVisibility = input.dataset.savedVisible;
+    fetch("/api/physics/prism-visibility", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ visible: input.checked })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de modifier l’affichage du prisme.");
+            }
+            return data;
+        })
+        .then(data => {
+            input.checked = data.visible;
+            input.dataset.savedVisible = String(data.visible);
+            status.textContent = data.visible ? "Prisme affiché." : "Prisme masqué.";
+            status.style.color = "#3fb950";
+        })
+        .catch(error => {
+            if (previousVisibility !== undefined) {
+                input.checked = previousVisibility === "true";
+            } else {
+                input.checked = !input.checked;
+            }
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors du changement de visibilité du prisme]", error);
+        });
+};
+
+window.updateBallRoughness = function() {
+    const input = document.getElementById("ballRoughnessInput");
+    const status = document.getElementById("ballMaterialStatus");
+    if (
+        !window.globalCalibration.isCalibrated
+        || currentProjectionMode !== "3D"
+    ) {
+        return;
+    }
+
+    const roughness = Number(input.value);
+    if (
+        input.value.trim() === ""
+        || !Number.isFinite(roughness)
+        || roughness < 0
+        || roughness > 1
+    ) {
+        input.setCustomValidity("Saisissez une rugosité entre 0 et 1.");
+        input.reportValidity();
+        return;
+    }
+    input.setCustomValidity("");
+
+    const previousRoughness = input.dataset.savedRoughness || "0.62";
+    fetch("/api/physics/roughness", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roughness })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de modifier la rugosité de la balle.");
+            }
+            return data;
+        })
+        .then(data => {
+            input.value = Number(data.roughness).toFixed(2);
+            input.dataset.savedRoughness = input.value;
+            renderBallMaterialStatus(
+                data.label,
+                data.roughness,
+                data.restitution
+            );
+        })
+        .catch(error => {
+            input.value = previousRoughness;
+            status.textContent = `Erreur : ${error.message}`;
+            status.style.color = "#f85149";
+            console.error("[Erreur lors du changement de rugosité]", error);
+        });
 };
 
 window.resetPhysicsBall = function() {
-    fetch("/api/tool", {
+    if (!window.globalCalibration.isCalibrated) {
+        return;
+    }
+
+    const button = document.getElementById("resetPhysicsBallBtn");
+    const status = document.getElementById("physicsDropStatus");
+    const initialSpeed = Number(
+        document.getElementById("initialSpeedInput")?.value || 0
+    );
+    const launchAngle = Number(
+        document.getElementById("launchAngleInput")?.value || 0
+    );
+    if (
+        !Number.isFinite(initialSpeed)
+        || initialSpeed < 0
+        || initialSpeed > 500
+        || !Number.isFinite(launchAngle)
+        || launchAngle < -180
+        || launchAngle > 180
+    ) {
+        if (status) {
+            status.textContent =
+                "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+            status.style.color = "#f85149";
+        }
+        return;
+    }
+
+    if (button) button.disabled = true;
+
+    fetch("/api/physics/reset", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tool: "PHYSICS" })
-    });
+        body: JSON.stringify({
+            initial_speed_cm_s: initialSpeed,
+            launch_angle_deg: launchAngle
+        })
+    })
+        .then(async response => {
+            const data = await response.json();
+            if (!response.ok || data.status === "error") {
+                throw new Error(data.message || "Impossible de réinitialiser la balle.");
+            }
+            return data;
+        })
+        .then(data => {
+            if (status) {
+                status.textContent = data.projection_method === "3D"
+                    ? `Simulation relancée au dernier point sélectionné : hauteur ${formatNumber(data.spawn_height_cm)} cm, profondeur ${formatNumber(data.depth_cm)} cm.`
+                    : "Simulation relancée au dernier point sélectionné.";
+                status.style.color = "#3fb950";
+            }
+        })
+        .catch(error => {
+            if (status) {
+                status.textContent = `Erreur : ${error.message}`;
+                status.style.color = "#f85149";
+            }
+            console.error("[Erreur lors de la relance de la balle]", error);
+        })
+        .finally(() => {
+            if (button) button.disabled = false;
+        });
 };
 
 window.unlockObject = function() {
+    if (!window.globalCalibration.isCalibrated) {
+        return;
+    }
+
     fetch("/api/unlock", { method: "POST" })
         .then(() => window.resetSelectionUI());
 };
@@ -313,7 +974,7 @@ window.resetSelectionUI = function() {
 
     const status = document.getElementById("targetStatusVal");
     if (status) {
-        status.textContent = "Recherche d’un objet…";
+        status.textContent = "En attente d’un objet…";
         status.style.color = "#3fb950";
     }
 
@@ -324,14 +985,35 @@ window.resetSelectionUI = function() {
     document.getElementById("targetDepthVal").textContent = "-- cm";
     document.getElementById("targetDistanceVal").textContent = "-- cm";
     document.getElementById("targetAngleVal").textContent = "--°";
-    document.getElementById("ballHeightInput").value = "15";
+    const objectHeightInput = document.getElementById("objectHeightInput");
+    objectHeightInput.value = "15";
+    objectHeightInput.setCustomValidity("");
+    const objectHeightStatus = document.getElementById("objectHeightStatus");
+    objectHeightStatus.textContent =
+        "En mode 3D, cette valeur détermine la hauteur du prisme de collision.";
+    objectHeightStatus.style.color = "";
+    const objectWidthInput = document.getElementById("objectWidth3DInput");
+    const objectDepthInput = document.getElementById("objectDepth3DInput");
+    objectWidthInput.value = "";
+    objectDepthInput.value = "";
+    objectWidthInput.max = "";
+    objectDepthInput.max = "";
+    objectWidthInput.disabled = true;
+    objectDepthInput.disabled = true;
+    const resetBallButton = document.getElementById("resetPhysicsBallBtn");
+    if (resetBallButton) resetBallButton.disabled = true;
+    const footprintStatus = document.getElementById("objectFootprintStatus");
+    footprintStatus.textContent = "Sélectionnez un objet mesuré en unités métriques pour définir sa base.";
+    footprintStatus.style.color = "";
 
     document.getElementById("compWVal").textContent = "--";
     document.getElementById("compHVal").textContent = "--";
-    document.getElementById("compLVal").textContent = "--";
+    document.getElementById("objAxialDepth").textContent = "-- cm";
 };
 
 window.onVideoClick = function(evt) {
+    if (!window.globalCalibration.isCalibrated) return;
+
     const videoFeed = document.getElementById("videoFeed");
     if (!videoFeed) return;
 
@@ -363,18 +1045,112 @@ window.onVideoClick = function(evt) {
     const y_ratio = Math.max(0.0, Math.min(1.0, clickY / renderH));
 
     if (currentActiveTool === "PHYSICS") {
-        // Lancement interactif de la balle en mode physique.
-        const heightInput = document.getElementById("ballHeightInput");
-        const heightCm = heightInput.value.trim() === "" ? null : Number(heightInput.value);
+        // En 3D, la profondeur saisie et la pose ArUco déterminent la hauteur du clic.
+        const depthInput = document.getElementById("cameraDepthInput");
+        const depthRaw = depthInput.value.trim();
+        const depthCm = depthRaw === "" ? NaN : Number(depthRaw);
+        const objectHeightInput = document.getElementById("objectHeightInput");
+        const objectHeightRaw = objectHeightInput.value.trim();
+        const objectHeightValue = objectHeightRaw === "" ? NaN : Number(objectHeightRaw);
+        const status = document.getElementById("physicsDropStatus");
+        const is3D = currentProjectionMode === "3D";
+        if (
+            is3D
+            && (!Number.isFinite(depthCm) || depthCm <= 0 || depthCm > 500)
+        ) {
+            depthInput.setCustomValidity("Saisissez une profondeur supérieure à 0 et d’au plus 500 cm.");
+            depthInput.reportValidity();
+            return;
+        }
+        if (
+            is3D
+            && (!Number.isFinite(objectHeightValue)
+                || objectHeightValue < 0
+                || objectHeightValue > 500)
+        ) {
+            objectHeightInput.setCustomValidity("Saisissez une hauteur entre 0 et 500 cm.");
+            objectHeightInput.reportValidity();
+            return;
+        }
+        const objectWidthInput = document.getElementById("objectWidth3DInput");
+        const objectDepthInput = document.getElementById("objectDepth3DInput");
+        const objectWidthValue = Number(objectWidthInput.value);
+        const objectDepthValue = Number(objectDepthInput.value);
+        const initialSpeed = Number(
+            document.getElementById("initialSpeedInput").value
+        );
+        const launchAngle = Number(
+            document.getElementById("launchAngleInput").value
+        );
+        if (
+            !Number.isFinite(initialSpeed)
+            || initialSpeed < 0
+            || initialSpeed > 500
+            || !Number.isFinite(launchAngle)
+            || launchAngle < -180
+            || launchAngle > 180
+        ) {
+            status.textContent =
+                "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+            status.style.color = "#f85149";
+            return;
+        }
+        if (
+            is3D
+            && (!Number.isFinite(objectWidthValue)
+                || !Number.isFinite(objectDepthValue)
+                || objectWidthValue <= 0
+                || objectDepthValue <= 0
+                || objectWidthValue > Number(objectWidthInput.max)
+                || objectDepthValue > Number(objectDepthInput.max))
+        ) {
+            document.getElementById("objectFootprintStatus").textContent =
+                "Ajustez la largeur et la profondeur de la base avant de lancer la simulation.";
+            return;
+        }
+        depthInput.setCustomValidity("");
+        objectHeightInput.setCustomValidity("");
+        status.textContent = "Calcul de la position 3D du clic…";
+        status.style.color = "";
         fetch("/api/physics/drop", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
                 x_ratio: x_ratio,
                 y_ratio: y_ratio,
-                height_cm: heightCm !== null && Number.isFinite(heightCm) ? heightCm : null
+                depth_cm: is3D ? depthCm : null,
+                object_height_cm: is3D
+                    && Number.isFinite(objectHeightValue)
+                    && objectHeightValue >= 0
+                    && objectHeightValue <= 500
+                        ? objectHeightValue
+                        : null,
+                object_width_cm: is3D ? objectWidthValue : null,
+                object_depth_cm: is3D ? objectDepthValue : null,
+                initial_speed_cm_s: initialSpeed,
+                launch_angle_deg: launchAngle
             })
-        });
+        })
+            .then(async response => {
+                const data = await response.json();
+                if (!response.ok || data.status === "error") {
+                    throw new Error(data.message || "Impossible de lancer la simulation.");
+                }
+                return data;
+            })
+            .then(data => {
+                status.textContent = is3D
+                        ? `Hauteur au point de clic : ${formatNumber(data.spawn_height_cm)} cm; profondeur : ${formatNumber(data.depth_cm)} cm.`
+                            : "Balle lancée.";
+                status.style.color = "#3fb950";
+                const resetBallButton = document.getElementById("resetPhysicsBallBtn");
+                if (resetBallButton) resetBallButton.disabled = false;
+            })
+            .catch(error => {
+                status.textContent = `Erreur : ${error.message}`;
+                status.style.color = "#f85149";
+                console.error("[Erreur au démarrage de la simulation]", error);
+            });
     } else {
         // Sélection d’un objet en mode détection.
         fetch("/api/select", {
@@ -396,25 +1172,57 @@ window.onVideoClick = function(evt) {
 
                 const status = document.getElementById("targetStatusVal");
                 if (status) {
-                    status.textContent = "🔒 Objet verrouillé";
+                    status.textContent = "🔒 Objet sélectionné";
                     status.style.color = "#f85149";
                 }
+                window.renderCalibrationUI();
 
                 document.getElementById("targetNameVal").textContent = data.target.name || "Objet";
-                document.getElementById("targetWidthVal").textContent = `${data.target.w_cm ?? '--'} ${data.target.unit || 'cm'}`;
-                document.getElementById("targetHeightVal").textContent = `${data.target.h_cm ?? '--'} ${data.target.unit || 'cm'}`;
-                const ballHeightInput = document.getElementById("ballHeightInput");
-                const estimatedObjectHeight = Number(data.target.h_cm);
-                ballHeightInput.value =
-                    data.target.unit === "cm" && Number.isFinite(estimatedObjectHeight) && estimatedObjectHeight > 0
-                        ? estimatedObjectHeight.toFixed(1)
+                const targetUnit = data.target.unit || "cm";
+                document.getElementById("targetWidthVal").textContent =
+                    `${data.target.w_cm != null && Number.isFinite(Number(data.target.w_cm)) ? formatNumber(data.target.w_cm) : "--"} ${targetUnit}`;
+                document.getElementById("targetHeightVal").textContent =
+                    `${data.target.h_cm != null && Number.isFinite(Number(data.target.h_cm)) ? formatNumber(data.target.h_cm) : "--"} ${targetUnit}`;
+                const objectHeightInput = document.getElementById("objectHeightInput");
+                objectHeightInput.setCustomValidity("");
+                const estimatedFootprintHeight = Number(data.target.h_cm);
+                objectHeightInput.value =
+                    data.target.unit === "cm" && Number.isFinite(estimatedFootprintHeight) && estimatedFootprintHeight > 0
+                        ? estimatedFootprintHeight.toFixed(1)
                         : "15";
+                const objectHeightStatus = document.getElementById("objectHeightStatus");
+                objectHeightStatus.style.color = "";
+                objectHeightStatus.textContent =
+                    data.target.unit === "cm"
+                        ? "Valeur initiale estimée à partir de l’empreinte; corrigez-la selon la hauteur réelle."
+                        : "Saisissez la hauteur réelle de l’objet en centimètres.";
+                const objectWidthInput = document.getElementById("objectWidth3DInput");
+                const objectDepthInput = document.getElementById("objectDepth3DInput");
+                const footprintStatus = document.getElementById("objectFootprintStatus");
+                const baseWidth = Number(data.target.base_width_cm ?? data.target.w_cm);
+                const baseDepth = Number(data.target.base_depth_cm ?? data.target.h_cm);
+                const hasMetricFootprint =
+                    data.target.unit === "cm"
+                    && Number.isFinite(baseWidth)
+                    && Number.isFinite(baseDepth)
+                    && baseWidth > 0
+                    && baseDepth > 0;
+                objectWidthInput.disabled = !hasMetricFootprint;
+                objectDepthInput.disabled = !hasMetricFootprint;
+                objectWidthInput.max = hasMetricFootprint ? baseWidth.toFixed(1) : "";
+                objectDepthInput.max = hasMetricFootprint ? baseDepth.toFixed(1) : "";
+                objectWidthInput.value = hasMetricFootprint ? baseWidth.toFixed(1) : "";
+                objectDepthInput.value = hasMetricFootprint ? baseDepth.toFixed(1) : "";
+                footprintStatus.textContent = hasMetricFootprint
+                    ? "La base sera recalculée en gardant fixe le point le plus bas détecté."
+                    : "Impossible de mesurer la base en centimètres avec la pose ArUco actuelle.";
+                footprintStatus.style.color = "";
                 const targetDepth = data.target.depth_cm;
                 const targetDistance = data.target.distance_cm;
                 document.getElementById("targetDepthVal").textContent =
-                    targetDepth != null ? `${Number(targetDepth).toFixed(1)} cm` : "-- cm";
+                    targetDepth != null ? `${formatNumber(targetDepth)} cm` : "-- cm";
                 document.getElementById("targetDistanceVal").textContent =
-                    targetDistance != null ? `${Number(targetDistance).toFixed(1)} cm` : "-- cm";
+                    targetDistance != null ? `${formatNumber(targetDistance)} cm` : "-- cm";
                 
                 // Récupère l’angle depuis la cible ou la réponse principale.
                 const tiltVal = data.target.tilt_angle_deg ?? data.tilt_angle_deg ?? 0.0;
@@ -427,10 +1235,13 @@ window.onVideoClick = function(evt) {
                 }
 
                 if (data.comparison) {
-                    document.getElementById("compWVal").textContent = data.comparison.ancho;
-                    document.getElementById("compHVal").textContent = data.comparison.alto;
-                    document.getElementById("compLVal").textContent = data.comparison.largo;
+                    document.getElementById("compWVal").textContent = formatTelemetryValue(data.comparison.ancho);
+                    document.getElementById("compHVal").textContent = formatTelemetryValue(data.comparison.alto);
                 }
+                document.getElementById("objAxialDepth").textContent =
+                    data.target.depth_cm != null
+                        ? `${formatNumber(data.target.depth_cm)} cm`
+                        : "-- cm";
 
                 window.switchTab("tabSelectedObject");
             } else {
@@ -441,7 +1252,7 @@ window.onVideoClick = function(evt) {
 };
 
 /**
- * Synchronisation en temps réel des structures camera, obstacle et ball.
+ * Synchronisation en temps réel des structures camera, obstacle, balle et prisme.
  * Les données de calibration sont aussi fournies par /api/camera/state.
  */
 
@@ -457,6 +1268,40 @@ async function updateStateView() {
         const cam = data.camera;
         const obj = data.obstacle;
         const ball = data.ball;
+        const restitution = Number(ball.e_restitution);
+        if (Number.isFinite(restitution)) {
+            syncRestitutionInput(restitution);
+        }
+        const roughnessInput = document.getElementById("ballRoughnessInput");
+        const roughness = Number(ball.roughness);
+        if (roughnessInput && Number.isFinite(roughness)) {
+            const formattedRoughness = roughness.toFixed(2);
+            roughnessInput.dataset.savedRoughness = formattedRoughness;
+            if (document.activeElement !== roughnessInput) {
+                roughnessInput.value = formattedRoughness;
+            }
+        }
+        const materialSelect = document.getElementById("ballMaterialSelect");
+        if (
+            materialSelect
+            && ["rubber", "billiard", "putty", "striped", "dotted"].includes(ball.material_id)
+        ) {
+            materialSelect.value = ball.material_id;
+            materialSelect.dataset.savedMaterial = ball.material_id;
+        }
+        const prismVisibleInput = document.getElementById("prismVisibleInput");
+        if (prismVisibleInput && typeof data.prism?.visible === "boolean") {
+            prismVisibleInput.dataset.savedVisible = String(data.prism.visible);
+            if (document.activeElement !== prismVisibleInput) {
+                prismVisibleInput.checked = data.prism.visible;
+                const prismStatus = document.getElementById("prismVisibilityStatus");
+                prismStatus.textContent = data.prism.visible
+                    ? "Prisme affiché."
+                    : "Prisme masqué.";
+                prismStatus.style.color = "#3fb950";
+            }
+        }
+        syncArucoDepthInput(cam.plane_z_cm);
 
         if (typeof cam.is_calibrated === "boolean") {
             window.globalCalibration.isCalibrated = cam.is_calibrated;
@@ -464,6 +1309,34 @@ async function updateStateView() {
         if (typeof cam.calibration_running === "boolean") {
             window.globalCalibration.isTracking = cam.calibration_running;
         }
+        const resetBallButton = document.getElementById("resetPhysicsBallBtn");
+        if (resetBallButton && data.physics) {
+            resetBallButton.disabled =
+                !window.globalCalibration.isCalibrated
+                || !data.physics.spawn_available;
+        }
+        if (data.physics) {
+            const speedInput = document.getElementById("initialSpeedInput");
+            const angleInput = document.getElementById("launchAngleInput");
+            if (speedInput && document.activeElement !== speedInput) {
+                speedInput.value = String(data.physics.initial_speed_cm_s);
+            }
+            if (angleInput && document.activeElement !== angleInput) {
+                angleInput.value = String(data.physics.launch_angle_deg);
+            }
+        }
+        [
+            ["selectedObjectOverlayInput", data.overlays?.selected_object],
+            ["arucoAxesVisibleInput", data.overlays?.aruco_axes],
+        ].forEach(([id, visible]) => {
+            const input = document.getElementById(id);
+            if (input && typeof visible === "boolean") {
+                input.dataset.savedVisible = String(visible);
+                if (document.activeElement !== input) {
+                    input.checked = visible;
+                }
+            }
+        });
         window.globalCalibration.focal = cam.focal_length_px ?? cam.fx;
         window.globalCalibration.size = cam.marker_size_cm ?? cam.marker_size;
         window.globalCalibration.tilt = cam.tilt_angle_deg ?? 0;
@@ -484,10 +1357,10 @@ async function updateStateView() {
             LOST: "Marqueur perdu"
         };
         const calibrationStatus = cam.calibration_running
-            ? { label: "Calibration en cours", className: "calibrating" }
+            ? { label: "En cours", className: "calibrating" }
             : cam.is_calibrated
-                ? { label: "Calibrée", className: "calibrated" }
-                : { label: "Non calibrée", className: "not-calibrated" };
+                ? { label: "Terminée", className: "calibrated" }
+                : { label: "Non effectuée", className: "not-calibrated" };
         const calibrationStatusElement = document.getElementById("calibrationStatus");
         calibrationStatusElement.innerText = calibrationStatus.label;
         calibrationStatusElement.classList.remove("calibrated", "calibrating", "not-calibrated");
@@ -495,41 +1368,43 @@ async function updateStateView() {
         document.getElementById("camPoseValid").innerText = cam.valid ? "Oui" : "Non";
         document.getElementById("arucoDetectionStatus").innerText = cam.aruco_detected ? "Oui" : "Non";
         document.getElementById('pnpStatus').innerText = cameraStatusLabels[cam.status] || cam.status;
-        document.getElementById('camZ').innerText = `${cam.z_depth.toFixed(2)} cm`;
-        document.getElementById("camFocalCalibration").innerText = `${Number(cam.focal_length_px ?? cam.fx).toFixed(1)} px`;
-        document.getElementById('camFocal').innerText = `(${cam.fx.toFixed(1)}, ${cam.fy.toFixed(1)}) px`;
-        document.getElementById("camPrincipalPoint").innerText = `(${cam.cx.toFixed(1)}, ${cam.cy.toFixed(1)}) px`;
-        document.getElementById("camMarkerSize").innerText = `${Number(cam.marker_size_cm ?? cam.marker_size).toFixed(1)} cm`;
-        document.getElementById("camTilt").innerText = `${Number(cam.tilt_angle_deg ?? 0).toFixed(1)}°`;
+        document.getElementById('camZ').innerText = `${formatNumber(cam.z_depth, 2)} cm`;
+        document.getElementById("camFocalCalibration").innerText = `${formatNumber(cam.focal_length_px ?? cam.fx)} px`;
+        document.getElementById('camFocal').innerText = `(${formatNumber(cam.fx)}; ${formatNumber(cam.fy)}) px`;
+        document.getElementById("camPrincipalPoint").innerText = `(${formatNumber(cam.cx)}; ${formatNumber(cam.cy)}) px`;
+        document.getElementById("camMarkerSize").innerText = `${formatNumber(cam.marker_size_cm ?? cam.marker_size)} cm`;
+        document.getElementById("camTilt").innerText = `${formatNumber(cam.tilt_angle_deg ?? 0)}°`;
         const cameraSideLabels = {
-            FRONTAL: "FRONTALE",
-            TOP: "SUPÉRIEURE",
-            RIGHT: "DROITE",
-            LEFT: "GAUCHE"
+            FRONTAL: "DE FACE",
+            TOP: "DU DESSUS",
+            RIGHT: "À DROITE",
+            LEFT: "À GAUCHE"
         };
         document.getElementById("camSide").innerText = cameraSideLabels[cam.camera_side] || cam.camera_side;
         const cameraPosition = cam.cam_pos_3d;
         document.getElementById("camPosition").innerText = cameraPosition
-            ? `(${cameraPosition.x_cm.toFixed(1)}, ${cameraPosition.y_cm.toFixed(1)}, ${cameraPosition.z_cm.toFixed(1)}) cm`
+            ? `(${formatNumber(cameraPosition.x_cm)}; ${formatNumber(cameraPosition.y_cm)}; ${formatNumber(cameraPosition.z_cm)}) cm`
             : "-- cm";
-        document.getElementById('camTvec').innerText = `(${cam.tvec[0].toFixed(1)}, ${cam.tvec[1].toFixed(1)}, ${cam.tvec[2].toFixed(1)}) cm`;
-        document.getElementById('camRvec').innerText = `(${cam.rvec[0].toFixed(2)}, ${cam.rvec[1].toFixed(2)}, ${cam.rvec[2].toFixed(2)}) rad`;
+        document.getElementById('camTvec').innerText = `(${cam.tvec.map(value => formatNumber(value)).join("; ")}) cm`;
+        document.getElementById('camRvec').innerText = `(${cam.rvec.map(value => formatNumber(value, 2)).join("; ")}) rad`;
         document.getElementById("camRotationMatrix").innerText = Array.isArray(cam.R_matrix)
-            ? cam.R_matrix.map(row => `(${row.map(value => Number(value).toFixed(3)).join(", ")})`).join(" ")
+            ? cam.R_matrix.map(row => `(${row.map(value => formatNumber(value, 3)).join("; ")})`).join(" ")
             : "--";
 
         // 2. Colonne 2 : Binarisation & Contours (obstacle)
         document.getElementById('objId').innerText = `#${obj.selected_id}`;
         document.getElementById('objUV').innerText = `(${obj.center_uv[0]}, ${obj.center_uv[1]})`;
-        document.getElementById('objArea').innerText = obj.area_px.toFixed(0);
-        document.getElementById('objNormal').innerText = `(${obj.normal_vec[0].toFixed(3)}, ${obj.normal_vec[1].toFixed(3)})`;
+        document.getElementById('objArea').innerText = formatNumber(obj.area_px, 0);
+        document.getElementById('objNormal').innerText = `(${obj.normal_vec.map(value => formatNumber(value, 3)).join("; ")})`;
         document.getElementById('objMode').innerText = obj.detection_mode;
+        updateObstacleMetricTelemetry(data);
 
         // 3. Colonne 3 : Simulation Corps Rigide (ball)
-        document.getElementById('ballState').innerText = ball.is_moving ? "En vol (Euler)" : "Au repos / à l’impact";
-        document.getElementById('ballPos').innerText = `(${ball.pos_3d[0].toFixed(1)}, ${ball.pos_3d[1].toFixed(1)}, ${ball.pos_3d[2].toFixed(1)})`;
-        document.getElementById('ballVel').innerText = `(${ball.vel_3d[0].toFixed(1)}, ${ball.vel_3d[1].toFixed(1)}, ${ball.vel_3d[2].toFixed(1)})`;
-        document.getElementById('ballMaterial').innerText = `${ball.material} (e=${ball.e_restitution}, μ=${ball.mu_friction})`;
+        document.getElementById('ballState').innerText = ball.is_moving ? "En mouvement" : "Au repos / en collision";
+        document.getElementById('ballPos').innerText = `(${ball.pos_3d.map(value => formatNumber(value)).join("; ")})`;
+        document.getElementById('ballVel').innerText = `(${ball.vel_3d.map(value => formatNumber(value)).join("; ")})`;
+        document.getElementById('ballMaterial').innerText =
+            `${ball.material} (e=${formatNumber(ball.e_restitution, 2)}; μ=${formatNumber(ball.mu_friction, 2)})`;
 
     } catch (error) {
         console.error("[SYS840] Erreur lors de la mise à jour de l’état :", error);
@@ -537,6 +1412,7 @@ async function updateStateView() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+    window.renderCalibrationUI();
     updateStateView();
     fetch("/api/tool", {
         method: "POST",

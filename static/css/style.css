@@ -160,6 +160,43 @@ body {
     margin-bottom: 12px;
 }
 
+.shared-physics-settings {
+    padding: 10px 12px;
+    margin-bottom: 12px;
+    background: #0d1117;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+}
+
+.shared-physics-settings h3 {
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid #21262d;
+    color: #f0f6fc;
+    font-size: 0.88rem;
+}
+
+.shared-physics-fields {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+
+.shared-physics-fields .form-group {
+    min-width: 0;
+    margin-bottom: 0;
+}
+
+.shared-physics-fields .form-group label {
+    line-height: 1.3;
+}
+
+.shared-physics-fields .form-group input {
+    min-width: 0;
+    padding-right: 6px;
+    padding-left: 6px;
+}
+
 .toggle-btn {
     flex: 1;
     padding: 8px;
@@ -188,12 +225,74 @@ body {
     display: none !important;
 }
 
-.tab-header {
+.tab-header,
+.subtab-header {
     display: flex;
     gap: 2px;
     margin-bottom: 14px;
     border-bottom: 2px solid #30363d;
     padding-bottom: 0;
+}
+
+.subtab-header {
+    margin-top: 12px;
+}
+
+#projection3DLayout {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+#projection3DTabs {
+    flex: 0 0 160px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+    margin: 0;
+    padding: 0 8px 0 0;
+    border-right: 1px solid #30363d;
+    border-bottom: 0;
+}
+
+#projection3DTabs:not([hidden]) {
+    display: flex;
+}
+
+#projection3DPanels {
+    flex: 1;
+    min-width: 0;
+}
+
+#projection3DTabs .tab-btn {
+    flex: 0 0 auto;
+    padding: 8px 12px;
+    text-align: left;
+    border: 1px solid transparent;
+    border-left: 2px solid transparent;
+    border-radius: 4px;
+}
+
+#projection3DTabs .tab-btn.active {
+    border-color: #30363d;
+    border-left-color: #a371f7;
+    background: #21262d;
+}
+
+@media (max-width: 640px) {
+    #projection3DTabs {
+        flex-basis: 130px;
+    }
+
+    #projection3DTabs .tab-btn {
+        padding: 8px 6px;
+        font-size: 0.68rem;
+    }
+}
+
+.subtab-header[hidden],
+.tab-content[hidden] {
+    display: none;
 }
 
 .tab-btn {
@@ -222,6 +321,21 @@ body {
     color: #58a6ff;
     border-bottom: 2px solid #1f6feb;
     font-weight: 700;
+}
+
+.tab-btn:disabled,
+.toggle-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.calibration-gate-status {
+    margin-top: 10px;
+    padding: 8px 10px;
+    background: rgba(210, 153, 34, 0.1);
+    border-left: 3px solid #d29922;
+    border-radius: 3px;
+    color: #e3b341;
 }
 
 .tab-content {
@@ -263,6 +377,32 @@ body {
     color: #ffffff;
     font-size: 0.85rem;
     cursor: pointer;
+}
+
+.form-group input[type="checkbox"] {
+    width: auto;
+    margin: 0 8px 0 0;
+    padding: 0;
+    accent-color: #3fb950;
+    vertical-align: middle;
+}
+
+.overlay-toggle {
+    margin-top: 12px;
+    margin-bottom: 0;
+}
+
+.overlay-toggle label {
+    display: flex;
+    flex-direction: row;
+    align-items: flex-start;
+    gap: 6px;
+    line-height: 1.4;
+}
+
+.overlay-toggle input[type="checkbox"] {
+    flex: 0 0 auto;
+    margin: 2px 0 0;
 }
 
 .caption-text {
