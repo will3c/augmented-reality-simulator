@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SYS840 – Simulateur de réalité augmentée métrique</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=14">
+    <link rel="stylesheet" href="/static/css/style.css?v=17">
 </head>
 <body>
     <div class="app-container">      
@@ -136,8 +136,16 @@
                             <td><span id="compHVal">--</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Profondeur attribuée (P/Z) :</strong></td>
-                            <td><span id="compLVal">--</span></td>
+                            <td><strong>Profondeur axiale de l’objet (Z caméra) :</strong></td>
+                            <td><span id="objAxialDepth">-- cm</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong id="objMetricPositionLabel">Position sur la table (X, Y) :</strong></td>
+                            <td><span id="objMetricPosition">-- cm</span></td>
+                        </tr>
+                        <tr>
+                            <td><strong id="objMetricDimensionsLabel">Dimensions de l’objet (H, L) :</strong></td>
+                            <td><span id="objMetricDimensions">-- cm</span></td>
                         </tr>
                     </tbody>
                 </table>
@@ -212,6 +220,13 @@
                         <div class="telemetry-row"><span>Inclinaison de la caméra (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
                         <div class="telemetry-row"><span>Orientation :</span> <strong id="savedSideVal">DE FACE</strong></div>
                     </div>
+                    <div class="form-group overlay-toggle">
+                        <label for="arucoAxesVisibleInput">
+                            <input type="checkbox" id="arucoAxesVisibleInput" checked
+                                   onchange="updateOverlayVisibility('aruco_axes', this.checked)">
+                            Afficher les axes ArUco en l'image
+                        </label>
+                    </div>
 
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
                         ▶️ Démarrer la calibration
@@ -272,7 +287,7 @@
                             <span>Inclinaison caméra (θ) :</span>
                             <strong id="targetAngleVal">--°</strong>
                         </div>
-                    </div>
+                    </div>                    
                     <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Désélectionner l’objet</button>
                 </div>
             </div>
@@ -285,6 +300,20 @@
                             <label for="gravityInput">Gravité (px/s² en 2D; cm/s² en 3D) :</label>
                             <input type="number" id="gravityInput" value="980" step="50" disabled onchange="updatePhysicsParams()">
                         </div>
+                        <div class="form-group">
+                            <label for="initialSpeedInput">Vitesse initiale (cm/s) :</label>
+                            <input type="number" id="initialSpeedInput" value="0" min="0" max="500" step="1"
+                                   disabled onchange="updatePhysicsParams()">
+                            <small class="caption-text">À 0 cm/s, la balle tombe en chute libre.</small>
+                        </div>
+                        <div class="form-group">
+                            <label for="launchAngleInput">Angle par rapport à la direction de la gravité (°) :</label>
+                            <input type="number" id="launchAngleInput" value="0" min="-180" max="180" step="1"
+                                   disabled onchange="updatePhysicsParams()">
+                            <small class="caption-text">
+                                (-180° à 180°).
+                            </small>
+                        </div>
                     </div>
                 </div>
 
@@ -295,15 +324,16 @@
 
 
                 <div id="physicsPanel" class="card highlight-card-orange">
-                    <div id="projection3DTabs" class="subtab-header" role="tablist" aria-label="Options 3D" hidden>
-                        <button type="button" class="tab-btn active" id="tabBtnPrism3D" role="tab"
-                                aria-selected="true" aria-controls="panel3DPrism"
-                                onclick="switch3DTab('panel3DPrism')">Configuration du prisme</button>
-                        <button type="button" class="tab-btn" id="tabBtnBall3D" role="tab"
-                                aria-selected="false" aria-controls="panel3DBall"
-                                onclick="switch3DTab('panel3DBall')">Balle</button>
-                    </div>
-
+                    <div id="projection3DLayout">
+                        <div id="projection3DTabs" class="subtab-header" role="tablist" aria-label="Options 3D" hidden>
+                            <button type="button" class="tab-btn active" id="tabBtnPrism3D" role="tab"
+                                    aria-selected="true" aria-controls="panel3DPrism"
+                                    onclick="switch3DTab('panel3DPrism')">Configuration du prisme</button>
+                            <button type="button" class="tab-btn" id="tabBtnBall3D" role="tab"
+                                    aria-selected="false" aria-controls="panel3DBall"
+                                    onclick="switch3DTab('panel3DBall')">Balle</button>
+                        </div>
+                        <div id="projection3DPanels">
                     <section id="panel3DPrism" class="tab-content hidden" role="tabpanel" hidden>
                         <div class="form-group" id="objectHeight3DField">
                             <label for="objectHeightInput">Hauteur du prisme (cm) :</label>
@@ -352,6 +382,8 @@
                                 <option value="rubber">Balle en caoutchouc</option>
                                 <option value="billiard">Boule de billard</option>
                                 <option value="putty">Pâte amortissante</option>
+                                <option value="striped">Balle texturée à rayures</option>
+                                <option value="dotted">Balle texturée à pois</option>
                             </select>
                             <small class="caption-text" id="ballMaterialStatus" role="status">
                                 Le matériau définit la couleur et les valeurs initiales de rugosité et d’élasticité.
@@ -374,15 +406,23 @@
                             </small>
                         </div>
                     </section>
-
+                        </div>
+                    </div>
+                    <div class="form-group overlay-toggle">
+                        <label for="selectedObjectOverlayInput">
+                            <input type="checkbox" id="selectedObjectOverlayInput" checked
+                                   onchange="updateOverlayVisibility('selected_object', this.checked)">
+                            Afficher le contour de l'objet et les cotes H/L sur l'image
+                        </label>
+                    </div>
                     <small class="caption-text" id="physicsDropStatus" role="status"></small>
-                    <button type="button" class="btn-secondary" disabled onclick="resetPhysicsBall()">↺ Réinitialiser la balle</button>
+                    <button type="button" id="resetPhysicsBallBtn" class="btn-secondary" disabled onclick="resetPhysicsBall()">↺ Réinitialiser la balle</button>
                 </div>
             </div>            
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=24"></script>
+    <script src="/static/js/app.js?v=29"></script>
     <script type="text/javascript" id="MathJax-script" async
     src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
 </script>
