@@ -13,7 +13,7 @@ from src.stream import generate_frames, generate_otsu_frames
 from src.geometry import MetricGeometry
 from src.helpers import to_scalar
 
-app = FastAPI(title="SYS840 AR Simulator")
+app = FastAPI(title="SYS840 – Simulateur de réalité augmentée")
 app.mount("/static", StaticFiles(directory="static"), name="static")
 templates = Jinja2Templates(directory="templates")
 
@@ -226,7 +226,7 @@ async def calibrate_camera():
     
 @app.post("/api/tool")
 async def update_tool(t: ToolUpdate):
-    """Cambio entre Herramienta 1 (DETECT) y Herramienta 2 (PHYSICS)."""
+    """Switch between detection and physics tools."""
     requested_tool = str(t.tool).strip().upper()
     if requested_tool == "PHYSICS":
         if not state.is_calibrated:
@@ -482,7 +482,7 @@ async def update_overlay_visibility(update: OverlayVisibilityModel):
             status_code=400,
             content={
                 "status": "error",
-                "message": "Indiquez au moins un contrôle de visibilidad.",
+                "message": "Indiquez au moins un contrôle de visibilité.",
             },
         )
     if update.selected_object is not None:
@@ -584,7 +584,7 @@ async def handle_physics_drop(click: BallDropModel):
     except ValueError as e:
         return JSONResponse(status_code=400, content={"status": "error", "message": str(e)})
     except Exception as e:
-        print(f"[Physics Drop Error] {e}")
+        print(f"[Erreur de lancement physique] {e}")
         return JSONResponse(status_code=500, content={"status": "error", "message": "Une erreur est survenue pendant le lancement de la simulation."})
 
 @app.post("/api/physics/reset", response_class=JSONResponse)
@@ -666,7 +666,7 @@ async def update_detection_mode(mode_data: ModeUpdate):
     new_mode = str(mode_data.mode).strip().upper()
     
     if new_mode in ["YOLO", "OTSU"]:
-        # 🟢 SOLO cambia el modo de segmentación y resetea la selección/física
+        # Only change the segmentation mode and reset selection and physics.
         state.detection_mode = new_mode
         state.latest_otsu_frame = None
         state.locked_target = None
@@ -674,7 +674,7 @@ async def update_detection_mode(mode_data: ModeUpdate):
         state.physics.reset()
         state.last_spawn_coords = None
         
-        # Sincronizar telemetría sin tocar la calibración (focal / size)
+        # Synchronize telemetry without changing calibration (focal length / size).
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
         state.telemetry["tool"] = "DETECT"
@@ -689,7 +689,7 @@ async def update_detection_mode(mode_data: ModeUpdate):
 
 @app.post("/api/config")
 async def update_config(config: ConfigUpdateModel):
-    # 🟢 1. Convertir y guardar los valores de calibración en state y estimator
+    # 1. Convert and save calibration values in state and the estimator.
     try:
         focal_val = float(config.focal)
         size_val = float(config.size)
@@ -701,7 +701,7 @@ async def update_config(config: ConfigUpdateModel):
     state.marker_size_cm = size_val
     state.estimator.update_calibration(focal_val, size_val)
 
-    # 🟢 2. Tu lógica existente para cambiar de modo y reiniciar selección / física
+    # 2. Update the mode and reset selection and physics.
     new_mode = str(config.mode).strip().upper()
     if new_mode in ["YOLO", "OTSU"]:
         state.detection_mode = new_mode
@@ -713,7 +713,7 @@ async def update_config(config: ConfigUpdateModel):
         state.telemetry["locked"] = False
         state.telemetry["target"] = None
 
-    # 🟢 3. Sincronizar el diccionario interno de telemetría
+    # 3. Synchronize the internal telemetry dictionary.
     state.telemetry["mode"] = state.detection_mode
     state.telemetry["focal_length_px"] = focal_val
     state.telemetry["marker_size_cm"] = size_val
