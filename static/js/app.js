@@ -466,13 +466,13 @@ window.changeSegMode = function() {
     const otsuFeedImg = document.getElementById('otsuFeed');
 
     if (selectedMode === 'OTSU') {
-        // Afficher l'aperçu du masque binaire et réactiver le flux image
+        // Show the binary mask preview and restart the image stream.
         otsuContainer.style.display = 'block';
-        otsuFeedImg.src = "/otsu_feed?" + new Date().getTime(); // Force le rafraîchissement
+        otsuFeedImg.src = "/otsu_feed?" + new Date().getTime(); // Force a refresh.
     } else {
-        // Masquer l'aperçu si le mode ML (YOLO) est sélectionné
+        // Hide the preview when the ML (YOLO) mode is selected.
         otsuContainer.style.display = 'none';
-        otsuFeedImg.src = ""; // Libère le flux d'image
+        otsuFeedImg.src = ""; // Release the image stream.
     }
 
     fetch("/api/mode", {
@@ -661,7 +661,7 @@ window.updateOverlayVisibility = function(setting, visible) {
                 feedback.style.color = "#f85149";
                 feedback.hidden = false;
             }
-            console.error("[Error al cambiar superposición]", error);
+            console.error("[Erreur lors du changement de superposition]", error);
         })
         .finally(() => {
             checkbox.disabled = false;
@@ -692,7 +692,7 @@ window.updatePhysicsParams = function() {
     ) {
         const status = document.getElementById("physicsDropStatus");
         status.textContent =
-            "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+            "La vitesse doit être comprise entre 0 et 500 cm/s et l’angle entre −180° et 180°.";
         status.style.color = "#f85149";
         return;
     }
@@ -894,7 +894,7 @@ window.resetPhysicsBall = function() {
     ) {
         if (status) {
             status.textContent =
-                "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+                "La vitesse doit être comprise entre 0 et 500 cm/s et l’angle entre −180° et 180°.";
             status.style.color = "#f85149";
         }
         return;
@@ -978,7 +978,7 @@ window.resetSelectionUI = function() {
         status.style.color = "#3fb950";
     }
 
-    // Efface uniquement les champs de l’objet sélectionné.
+    // Clear only the selected object's fields.
     document.getElementById("targetNameVal").textContent = "Aucun";
     document.getElementById("targetWidthVal").textContent = "-- cm";
     document.getElementById("targetHeightVal").textContent = "-- cm";
@@ -1045,7 +1045,7 @@ window.onVideoClick = function(evt) {
     const y_ratio = Math.max(0.0, Math.min(1.0, clickY / renderH));
 
     if (currentActiveTool === "PHYSICS") {
-        // En 3D, la profondeur saisie et la pose ArUco déterminent la hauteur du clic.
+        // In 3D, the entered depth and ArUco pose determine the click height.
         const depthInput = document.getElementById("cameraDepthInput");
         const depthRaw = depthInput.value.trim();
         const depthCm = depthRaw === "" ? NaN : Number(depthRaw);
@@ -1091,7 +1091,7 @@ window.onVideoClick = function(evt) {
             || launchAngle > 180
         ) {
             status.textContent =
-                "La velocidad debe estar entre 0 y 500 cm/s y el ángulo entre −180° y 180°.";
+                "La vitesse doit être comprise entre 0 et 500 cm/s et l’angle entre −180° et 180°.";
             status.style.color = "#f85149";
             return;
         }
@@ -1152,7 +1152,7 @@ window.onVideoClick = function(evt) {
                 console.error("[Erreur au démarrage de la simulation]", error);
             });
     } else {
-        // Sélection d’un objet en mode détection.
+        // Select an object in detection mode.
         fetch("/api/select", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1163,7 +1163,7 @@ window.onVideoClick = function(evt) {
             if (data && data.locked && data.target) {
                 isObjectLocked = true;
                 
-                // Active le bouton de simulation de la balle.
+                // Enable the ball simulation button.
                 const btnBall = document.getElementById("toolBallBtn");
                 if (btnBall) {
                     btnBall.disabled = false;
@@ -1224,11 +1224,11 @@ window.onVideoClick = function(evt) {
                 document.getElementById("targetDistanceVal").textContent =
                     targetDistance != null ? `${formatNumber(targetDistance)} cm` : "-- cm";
                 
-                // Récupère l’angle depuis la cible ou la réponse principale.
+                // Read the angle from the target or the main response.
                 const tiltVal = data.target.tilt_angle_deg ?? data.tilt_angle_deg ?? 0.0;
                 document.getElementById("targetAngleVal").textContent = `${tiltVal}°`;
 
-                // Met à jour l’angle dans l’onglet de calibration.
+                // Update the angle in the calibration tab.
                 const savedTilt = document.getElementById("savedTiltVal");
                 if (savedTilt) {
                     savedTilt.textContent = `${tiltVal}°`;
@@ -1252,8 +1252,8 @@ window.onVideoClick = function(evt) {
 };
 
 /**
- * Synchronisation en temps réel des structures camera, obstacle, balle et prisme.
- * Les données de calibration sont aussi fournies par /api/camera/state.
+ * Synchronize camera, obstacle, ball, and prism structures in real time.
+ * Calibration data is also provided by /api/camera/state.
  */
 
 setInterval(updateStateView, 2000);
@@ -1350,7 +1350,7 @@ async function updateStateView() {
         }
         window.renderCalibrationUI();
 
-        // 1. Colonne 1 : Modèle Sténopé & PnP (camera)
+        // 1. Column 1: pinhole camera model and PnP.
         const cameraStatusLabels = {
             SEARCHING: "Recherche du marqueur",
             ACTIVE: "Pose active",
@@ -1391,7 +1391,7 @@ async function updateStateView() {
             ? cam.R_matrix.map(row => `(${row.map(value => formatNumber(value, 3)).join("; ")})`).join(" ")
             : "--";
 
-        // 2. Colonne 2 : Binarisation & Contours (obstacle)
+        // 2. Column 2: binarization and contours.
         document.getElementById('objId').innerText = `#${obj.selected_id}`;
         document.getElementById('objUV').innerText = `(${obj.center_uv[0]}, ${obj.center_uv[1]})`;
         document.getElementById('objArea').innerText = formatNumber(obj.area_px, 0);
@@ -1399,7 +1399,7 @@ async function updateStateView() {
         document.getElementById('objMode').innerText = obj.detection_mode;
         updateObstacleMetricTelemetry(data);
 
-        // 3. Colonne 3 : Simulation Corps Rigide (ball)
+        // 3. Column 3: rigid-body simulation.
         document.getElementById('ballState').innerText = ball.is_moving ? "En mouvement" : "Au repos / en collision";
         document.getElementById('ballPos').innerText = `(${ball.pos_3d.map(value => formatNumber(value)).join("; ")})`;
         document.getElementById('ballVel').innerText = `(${ball.vel_3d.map(value => formatNumber(value)).join("; ")})`;

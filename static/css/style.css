@@ -479,7 +479,7 @@ body {
     background: #3c444d;
 }
 
-/* Styling du panneau de télémétrie inférieur */
+/* Style the lower telemetry panel. */
 .telemetry-panel-bottom {
     grid-area: telemetry;
     min-height: 0;
