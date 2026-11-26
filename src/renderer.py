@@ -29,7 +29,15 @@ def draw_dashed_line(img, pt1, pt2, color, thickness=1, dash_len=6):
 
 class FrameRenderer:
     @staticmethod
-    def draw_obstacles(frame, obstacles, locked_target=None, depth_z=None, focal_length=800.0, aruco_center=None):
+    def draw_obstacles(
+        frame,
+        obstacles,
+        locked_target=None,
+        depth_z=None,
+        focal_length=800.0,
+        aruco_center=None,
+        show_locked_overlay=True,
+    ):
         """
         Dibuja los obstáculos:
         - Si existe locked_target: Dibuja el contorno en ROJO y sobrepone las líneas de cota punteadas
@@ -39,6 +47,9 @@ class FrameRenderer:
         h_frame, w_frame = frame.shape[:2]
 
         if locked_target is not None and isinstance(locked_target, dict) and "contour" in locked_target:
+            if not show_locked_overlay:
+                return
+
             cnt = np.ascontiguousarray(locked_target["contour"], dtype=np.int32)
             cx, cy = unpack_pt(locked_target.get("centroid"), (0, 0))
 

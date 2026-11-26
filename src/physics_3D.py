@@ -29,6 +29,12 @@ BALL_MATERIALS = {
         "roughness": 0.4,
         "restitution": 0.88,
     },
+    "dotted": {
+        "label": "Balle texturée à pois",
+        "color": (1.0, 1.0, 1.0),
+        "roughness": 0.4,
+        "restitution": 0.88,
+    },
 }
 
 

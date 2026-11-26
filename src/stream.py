@@ -82,10 +82,11 @@ def generate_frames():
                 locked_target=state.locked_target,
                 depth_z=depth_z_use,
                 focal_length=focal_px,
-                aruco_center=state.last_aruco_center if state.aruco_detected else None
+                aruco_center=state.last_aruco_center if state.aruco_detected else None,
+                show_locked_overlay=state.show_selected_object_overlay,
             )
 
-            if (
+            if state.show_aruco_axes and (
                 state.is_calibrated
                 and state.saved_rvec is not None
                 and state.saved_tvec is not None
@@ -115,7 +116,7 @@ def generate_frames():
                     MetricGeometry.camera_vertical_reference(state.saved_camera_side),
                     state.saved_tilt,
                 )
-            elif state.aruco_detected:
+            elif state.show_aruco_axes and state.aruco_detected:
                 FrameRenderer.draw_camera_axes(
                     frame,
                     state.last_rvec,

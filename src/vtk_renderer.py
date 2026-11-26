@@ -50,6 +50,7 @@ class PyVTKRenderer:
         sphere_property.SetMetallic(0.0)
         sphere_property.SetRoughness(BALL_MATERIALS["rubber"]["roughness"])
         self._create_striped_texture()
+        self._create_dotted_texture()
 
         self.shadow_source = vtk.vtkDiskSource()
         self.shadow_source.SetInnerRadius(0.0)
@@ -146,6 +147,32 @@ class PyVTKRenderer:
         self.striped_texture = vtk.vtkTexture()
         self.striped_texture.SetInputConnection(texture_source.GetOutputPort())
         self.striped_texture.InterpolateOn()
+
+    def _create_dotted_texture(self):
+        texture_source = vtk.vtkImageCanvasSource2D()
+        texture_source.SetScalarTypeToUnsignedChar()
+        texture_source.SetNumberOfScalarComponents(3)
+        texture_source.SetExtent(0, 511, 0, 255, 0, 0)
+        texture_source.SetDrawColor(245, 245, 245)
+        texture_source.FillBox(0, 511, 0, 255)
+        texture_source.SetDrawColor(25, 70, 165)
+        radius = 12
+        for row, center_y in enumerate(range(32, 256, 64)):
+            offset = 0 if row % 2 == 0 else 32
+            for center_x in range(-32 + offset, 545, 64):
+                for dy in range(-radius, radius + 1):
+                    half_width = int((radius**2 - dy**2) ** 0.5)
+                    texture_source.FillBox(
+                        center_x - half_width,
+                        center_x + half_width,
+                        center_y + dy,
+                        center_y + dy,
+                    )
+
+        self.dotted_texture_source = texture_source
+        self.dotted_texture = vtk.vtkTexture()
+        self.dotted_texture.SetInputConnection(texture_source.GetOutputPort())
+        self.dotted_texture.InterpolateOn()
 
     def _render_loop(self):
         try:
@@ -277,14 +304,20 @@ class PyVTKRenderer:
         )
         sphere_property = self.sphere_actor.GetProperty()
         roughness = float(getattr(engine, "roughness", material["roughness"]))
-        if getattr(engine, "material", "rubber") == "striped":
+        material_id = getattr(engine, "material", "rubber")
+        if material_id in {"striped", "dotted"}:
             sphere_property.SetInterpolationToPhong()
             sphere_property.SetColor(1.0, 1.0, 1.0)
             sphere_property.SetAmbient(0.25)
             sphere_property.SetDiffuse(0.75)
             sphere_property.SetSpecular(0.3)
             sphere_property.SetSpecularPower(max(4.0, (1.0 - roughness) * 96.0))
-            self.sphere_actor.SetTexture(self.striped_texture)
+            texture = (
+                self.striped_texture
+                if material_id == "striped"
+                else self.dotted_texture
+            )
+            self.sphere_actor.SetTexture(texture)
         else:
             sphere_property.SetInterpolationToPBR()
             sphere_property.SetColor(*material["color"])

@@ -150,6 +150,8 @@ class AppState:
         self.locked_target: dict = None
         self.saved_spawn_point = None
         self.last_spawn_coords = None
+        self.show_selected_object_overlay: bool = True
+        self.show_aruco_axes: bool = True
 
         # ==========================================
         # 7. DICCIONARIO DE TELEMETRÍA (Para la API / JS)
