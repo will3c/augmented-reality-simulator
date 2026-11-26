@@ -55,12 +55,16 @@ def generate_frames():
 
             # 🟢 3. Segmentación según el modo (YOLO / OTSU)
             corners_mask = corners if state.aruco_detected else None
-            if state.detection_mode == "OTSU":
-                state.current_obstacles, otsu_mask = state.otsu_detector.detect_obstacles(frame, corners_mask)
-                if otsu_mask is not None:
-                    state.latest_otsu_frame = otsu_mask.copy()
+            if not state.is_calibrated:
+                state.current_obstacles = []
+                state.latest_otsu_frame = None
             else:
-                state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
+                if state.detection_mode == "OTSU":
+                    state.current_obstacles, otsu_mask = state.otsu_detector.detect_obstacles(frame, corners_mask)
+                    if otsu_mask is not None:
+                        state.latest_otsu_frame = otsu_mask.copy()
+                else:
+                    state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
 
             # 🟢 4. Actualización del motor físico
             if state.active_tool == "PHYSICS":

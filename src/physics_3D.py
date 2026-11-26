@@ -4,11 +4,37 @@ import cv2
 import numpy as np
 from src.geometry import MetricGeometry
 
+BALL_MATERIALS = {
+    "rubber": {
+        "label": "Balle en caoutchouc",
+        "color": (1.0, 0.4, 0.0),
+        "roughness": 0.62,
+        "restitution": 0.88,
+    },
+    "billiard": {
+        "label": "Boule de billard",
+        "color": (0.95, 0.02, 0.04),
+        "roughness": 0.08,
+        "restitution": 0.92,
+    },
+    "putty": {
+        "label": "Pâte amortissante",
+        "color": (0.48, 0.7, 0.86),
+        "roughness": 0.9,
+        "restitution": 0.15,
+    },
+}
+
+
 class PhysicsEngine3D:
     def __init__(self):
         self.pos = np.array([0.0, 0.0, 0.0], dtype=np.float32)
         self.vel = np.array([0.0, 0.0, 0.0], dtype=np.float32)
-        self.gravity = np.array([0.0, 280.0, 0.0], dtype=np.float32)
+        self.gravity_magnitude = 980.0
+        self.restitution = 0.88
+        self.gravity = np.array(
+            [0.0, self.gravity_magnitude, 0.0], dtype=np.float32
+        )
         self.active = False
         self.plane_z_cm = 80.0
         self.radius_cm = 2.5
@@ -19,6 +45,9 @@ class PhysicsEngine3D:
         self.height_axis_sign = 1.0
         self.object_height_cm = 0.0
         self.launch_height_cm = 15.0
+        self.material = "rubber"
+        self.roughness = BALL_MATERIALS[self.material]["roughness"]
+        self.show_prism = True
 
     def reset(self):
         self.pos = np.array([0.0, 0.0, 0.0], dtype=np.float32)
@@ -32,6 +61,31 @@ class PhysicsEngine3D:
         self.object_height_cm = 0.0
         self.launch_height_cm = 15.0
 
+    def configure_table_view(self, camera_side, rvec, tvec, camera_matrix):
+        self.table_rotation, _ = cv2.Rodrigues(
+            np.asarray(rvec, dtype=np.float64).reshape(3, 1)
+        )
+        self.camera_translation_m = np.asarray(
+            tvec, dtype=np.float64
+        ).reshape(3)
+        self.camera_matrix = np.asarray(camera_matrix, dtype=np.float64)
+        camera_position_table = -self.table_rotation.T @ self.camera_translation_m
+        camera_side_distance = float(camera_position_table[2])
+        if abs(camera_side_distance) > 1e-6:
+            self.height_axis_sign = 1.0 if camera_side_distance > 0.0 else -1.0
+        else:
+            plane_normal = self.table_rotation[:, 2]
+            camera_vertical = MetricGeometry.camera_vertical_reference(camera_side)
+            self.height_axis_sign = (
+                -1.0
+                if float(np.dot(plane_normal, camera_vertical)) >= 0.0
+                else 1.0
+            )
+        self.gravity = np.array(
+            [0.0, 0.0, -self.gravity_magnitude], dtype=np.float32
+        )
+        self.table_mode = True
+
     def spawn_ball(
         self,
         u,
@@ -44,10 +98,8 @@ class PhysicsEngine3D:
         frame_size,
         locked_target=None,
         camera_matrix=None,
-        ball_height_cm=None,
+        camera_depth_cm=None,
     ):
-        h, w = frame_size if isinstance(frame_size, (tuple, list)) else (480, 640)
-        cx, cy = w / 2.0, h / 2.0
         self.active = False
         selected_height = None
         if locked_target is not None:
@@ -58,56 +110,45 @@ class PhysicsEngine3D:
             0.0,
             float(selected_height) if selected_height is not None else 15.0,
         )
-        self.launch_height_cm = max(
-            self.radius_cm,
-            float(
-                self.object_height_cm
-                if ball_height_cm is None
-                else ball_height_cm
-            ),
-        )
+        self.launch_height_cm = max(self.radius_cm, self.object_height_cm)
 
         if rvec is not None and tvec is not None and camera_matrix is not None:
-            plane_position = MetricGeometry.project_pixels_to_plane_cm(
-                [[u, v]], rvec, tvec, camera_matrix
+            depth_cm = (
+                float(camera_depth_cm)
+                if camera_depth_cm is not None
+                else float(depth_z_cm)
             )
-            if plane_position is None:
-                raise ValueError("No se pudo proyectar el punto de inicio sobre la mesa calibrada.")
+            if not np.isfinite(depth_cm) or depth_cm <= 0.0:
+                raise ValueError("La profundidad de cámara debe ser mayor que cero.")
 
-            self.table_rotation, _ = cv2.Rodrigues(
-                np.asarray(rvec, dtype=np.float64).reshape(3, 1)
+            self.configure_table_view(
+                camera_side, rvec, tvec, camera_matrix
             )
-            self.camera_translation_m = np.asarray(
-                tvec, dtype=np.float64
-            ).reshape(3)
-            self.camera_matrix = np.asarray(camera_matrix, dtype=np.float64)
-            camera_position_table = -self.table_rotation.T @ self.camera_translation_m
-            camera_side_distance = float(camera_position_table[2])
-            if abs(camera_side_distance) > 1e-6:
-                self.height_axis_sign = 1.0 if camera_side_distance > 0.0 else -1.0
-            else:
-                plane_normal = self.table_rotation[:, 2]
-                camera_vertical = MetricGeometry.camera_vertical_reference(camera_side)
-                self.height_axis_sign = (
-                    -1.0
-                    if float(np.dot(plane_normal, camera_vertical)) >= 0.0
-                    else 1.0
+            table_position = MetricGeometry.project_pixels_to_table_cm(
+                [[u, v]], depth_cm, rvec, tvec, camera_matrix
+            )
+            if table_position is None:
+                raise ValueError(
+                    "No se pudo convertir el clic a coordenadas 3D con la pose ArUco."
                 )
-            self.gravity = np.array([0.0, 0.0, -280.0], dtype=np.float32)
+
+            click_height_cm = float(table_position[0, 2]) * self.height_axis_sign
+            self.launch_height_cm = max(self.radius_cm, click_height_cm)
             self.pos = np.array(
                 [
-                    plane_position[0, 0],
-                    plane_position[0, 1],
+                    table_position[0, 0],
+                    table_position[0, 1],
                     self.launch_height_cm,
                 ],
                 dtype=np.float32,
             )
             self.vel = np.zeros(3, dtype=np.float32)
-            self.plane_z_cm = float(depth_z_cm) if depth_z_cm else 80.0
-            self.table_mode = True
+            self.plane_z_cm = depth_cm
             self.active = True
             return
 
+        h, w = frame_size if isinstance(frame_size, (tuple, list)) else (480, 640)
+        cx, cy = w / 2.0, h / 2.0
         self.table_mode = False
         # 🟢 1. Obtener Z real del objeto seleccionado (o fallback al plano ArUco)
         target_z = None
@@ -131,12 +172,15 @@ class PhysicsEngine3D:
 
         self.pos = np.array([x_3d, y_3d, self.plane_z_cm], dtype=np.float32)
 
-        g_magnitude = 280.0
         if str(camera_side).upper() in ["TOP", "BOTTOM"]:
-            self.gravity = np.array([0.0, 0.0, g_magnitude], dtype=np.float32)
+            self.gravity = np.array(
+                [0.0, 0.0, self.gravity_magnitude], dtype=np.float32
+            )
             self.pos[2] -= self.launch_height_cm
         else:
-            self.gravity = np.array([0.0, g_magnitude, 0.0], dtype=np.float32)
+            self.gravity = np.array(
+                [0.0, self.gravity_magnitude, 0.0], dtype=np.float32
+            )
             self.pos[1] -= self.launch_height_cm
 
         self.vel = np.array([0.0, 0.0, 0.0], dtype=np.float32)
@@ -153,7 +197,9 @@ class PhysicsEngine3D:
             self.vel += self.gravity * dt
             self.pos += self.vel * dt
             if locked_target is not None:
-                contour = locked_target.get("contour_plane_cm")
+                contour = locked_target.get("collision_contour_plane_cm")
+                if contour is None:
+                    contour = locked_target.get("contour_plane_cm")
                 if contour is not None:
                     object_height = locked_target.get("height_cm")
                     if object_height is None:
@@ -165,7 +211,7 @@ class PhysicsEngine3D:
             if self.pos[2] <= self.radius_cm:
                 self.pos[2] = self.radius_cm
                 if self.vel[2] < 0:
-                    self.vel[2] = -self.vel[2] * 0.65
+                    self.vel[2] = -self.vel[2] * self.restitution
                     if abs(self.vel[2]) < 8.0:
                         self.vel[2] = 0.0
             return self.pos
@@ -186,10 +232,10 @@ class PhysicsEngine3D:
         # Rebotes laterales en los límites de pantalla
         if self.pos[0] <= x_min + self.radius_cm:
             self.pos[0] = x_min + self.radius_cm
-            self.vel[0] *= -0.7
+            self.vel[0] *= -self.restitution
         elif self.pos[0] >= x_max - self.radius_cm:
             self.pos[0] = x_max - self.radius_cm
-            self.vel[0] *= -0.7
+            self.vel[0] *= -self.restitution
 
         # 🟢 3. Rebote en el objeto o en el suelo según el plano del Z actual
         if str(camera_side).upper() not in ["TOP", "BOTTOM"]:
@@ -207,14 +253,14 @@ class PhysicsEngine3D:
 
             if self.pos[1] >= limit_y:
                 self.pos[1] = limit_y
-                self.vel[1] *= -0.65
+                self.vel[1] *= -self.restitution
                 if abs(self.vel[1]) < 8.0:
                     self.vel[1] = 0.0
         else:
             plane_z = self.plane_z_cm
             if self.pos[2] >= plane_z:
                 self.pos[2] = plane_z
-                self.vel[2] *= -0.65
+                self.vel[2] *= -self.restitution
                 if abs(self.vel[2]) < 8.0:
                     self.vel[2] = 0.0
 
@@ -236,7 +282,7 @@ class PhysicsEngine3D:
             if self.pos[2] <= object_height + self.radius_cm:
                 self.pos[2] = object_height + self.radius_cm
                 if self.vel[2] < 0:
-                    self.vel[2] = -self.vel[2] * 0.65
+                    self.vel[2] = -self.vel[2] * self.restitution
             return
         if signed_distance < -self.radius_cm or self.pos[2] > object_height + self.radius_cm:
             return
@@ -278,7 +324,9 @@ class PhysicsEngine3D:
         self.pos[:2] = closest_point + normal * (self.radius_cm + 1e-3)
         velocity_normal = float(np.dot(self.vel[:2], normal))
         if velocity_normal < 0:
-            self.vel[:2] -= 1.65 * velocity_normal * normal
+            self.vel[:2] -= (
+                1.0 + self.restitution
+            ) * velocity_normal * normal
 
     def get_screen_position(self, focal_px, frame_size):
         if self.table_mode:

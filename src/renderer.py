@@ -42,7 +42,7 @@ class FrameRenderer:
             cnt = np.ascontiguousarray(locked_target["contour"], dtype=np.int32)
             cx, cy = unpack_pt(locked_target.get("centroid"), (0, 0))
 
-            label = str(locked_target.get("name", "Target"))
+            label = str(locked_target.get("name", "Objet"))
             color_cnt = (0, 0, 255)       # Rojo
             color_dim = (0, 255, 255)     # Amarillo
             color_tick = (255, 255, 0)    # Cian
@@ -68,7 +68,7 @@ class FrameRenderer:
             cv2.line(frame, (bx, y_dim - 4), (bx, y_dim + 4), color_tick, 2, cv2.LINE_AA)
             cv2.line(frame, (bx + bw, y_dim - 4), (bx + bw, y_dim + 4), color_tick, 2, cv2.LINE_AA)
 
-            w_text = "W"
+            w_text = "L"
             (tw_w, _), _ = cv2.getTextSize(w_text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
             tx_w = bx + (bw - tw_w) // 2
             cv2.putText(frame, w_text, (tx_w + 1, y_dim - 5 + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (0, 0, 0), 2, cv2.LINE_AA)
@@ -88,7 +88,7 @@ class FrameRenderer:
             cv2.putText(frame, h_text, (x_dim + 8, ty_h), cv2.FONT_HERSHEY_SIMPLEX, 0.5, color_dim, 1, cv2.LINE_AA)
 
             # ETIQUETA TITULAR DEL OBJETO
-            header_txt = f"LOCKED: {label}"
+            header_txt = f"VERROUILLÉ : {label}"
             cv2.putText(frame, header_txt, (bx + 1, max(18, y_dim - 22) + 1), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 0, 0), 2, cv2.LINE_AA)
             cv2.putText(frame, header_txt, (bx, max(18, y_dim - 22)), cv2.FONT_HERSHEY_SIMPLEX, 0.48, (0, 165, 255), 1, cv2.LINE_AA)
 
@@ -199,9 +199,10 @@ class FrameRenderer:
             )
 
         label_origin = (origin_point[0] + 8, max(18, origin_point[1] - 12))
+        tilt_display = f"{tilt_angle_deg:.1f}".replace(".", ",")
         cv2.putText(
             frame,
-            f"Inclinaison camera: {tilt_angle_deg:.1f} deg",
+            f"Inclinaison de la caméra : {tilt_display} deg",
             label_origin,
             cv2.FONT_HERSHEY_SIMPLEX,
             0.48,
@@ -222,10 +223,59 @@ class FrameRenderer:
         # 🟢 MODO 3D
         if getattr(physics, "mode_3d", False):
             engine_3d = getattr(physics, "engine_3d", None)
+            if engine_3d and getattr(engine_3d, "table_mode", False):
+                if state is None:
+                    raise ValueError(
+                        "El estado de la aplicación es necesario para renderizar con PyVTK."
+                    )
+                if getattr(state, "projection_method", "2D") == "3D":
+                    target = getattr(state, "locked_target", None)
+                    if getattr(engine_3d, "active", False) or isinstance(target, dict):
+                        with state.vtk_renderer_lock:
+                            vtk_renderer = state.vtk_renderer
+                            if vtk_renderer is None:
+                                from src.vtk_renderer import PyVTKRenderer
+
+                                vtk_renderer = PyVTKRenderer(w, h)
+                                state.vtk_renderer = vtk_renderer
+                        occluder_contour = (
+                            target.get("contour")
+                            if isinstance(target, dict)
+                            else None
+                        )
+                        occluder_depth_cm = (
+                            target.get("depth_cm")
+                            if isinstance(target, dict)
+                            else None
+                        )
+                        prism_contour_cm = (
+                            target.get("collision_contour_plane_cm")
+                            if isinstance(target, dict)
+                            else None
+                        )
+                        prism_height_cm = (
+                            target.get("height_cm", target.get("h_cm", 0.0))
+                            if isinstance(target, dict)
+                            else 0.0
+                        )
+                        vtk_renderer.render_frame(
+                            frame,
+                            engine_3d,
+                            occluder_contour,
+                            occluder_depth_cm,
+                            prism_contour_cm,
+                            prism_height_cm,
+                        )
+                        if (
+                            isinstance(target, dict)
+                            and getattr(engine_3d, "show_prism", True)
+                        ):
+                            FrameRenderer.draw_prism_dimensions(frame, target)
+                    return
+
             if engine_3d and getattr(engine_3d, "active", False):
+
                 focal_px = float(getattr(state, "focal_length_px", getattr(state, "focal_length", 800.0))) if state else 800.0
-                if getattr(engine_3d, "table_mode", False) and engine_3d.camera_matrix is not None:
-                    focal_px = float(engine_3d.camera_matrix[0, 0])
                 
                 # Obtener proyección (u, v, depth_z)
                 pos_2d = engine_3d.get_screen_position(focal_px, (h, w))
@@ -256,25 +306,78 @@ class FrameRenderer:
                 cv2.circle(frame, (px - r // 3, py - r // 3), max(1, r // 4), (255, 255, 255), -1) # Brillo
 
     @staticmethod
+    def draw_prism_dimensions(frame, target):
+        width_cm = target.get("base_width_cm", target.get("w_cm"))
+        depth_cm = target.get("base_depth_cm", target.get("h_cm"))
+        height_cm = target.get("height_cm", target.get("h_cm"))
+        if width_cm is None or depth_cm is None or height_cm is None:
+            return
+
+        dimensions = np.asarray(
+            [width_cm, depth_cm, height_cm], dtype=np.float64
+        )
+        if not np.isfinite(dimensions).all() or np.any(dimensions < 0.0):
+            return
+
+        dimension_values = [
+            f"{value:.1f}".replace(".", ",") for value in dimensions
+        ]
+        text = (
+            f"Prisme : L {dimension_values[0]} x P {dimension_values[1]} "
+            f"x H {dimension_values[2]} cm"
+        )
+        (text_width, text_height), baseline = cv2.getTextSize(
+            text, cv2.FONT_HERSHEY_SIMPLEX, 0.42, 1
+        )
+        x = 8
+        y = min(frame.shape[0] - baseline - 4, 48)
+        overlay = frame.copy()
+        cv2.rectangle(
+            overlay,
+            (x, y - text_height - 5),
+            (x + text_width + 10, y + baseline + 3),
+            (105, 72, 48),
+            -1,
+        )
+        cv2.addWeighted(overlay, 0.36, frame, 0.64, 0.0, frame)
+        cv2.putText(
+            frame,
+            text,
+            (x + 5, y),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.42,
+            (215, 245, 255),
+            1,
+            cv2.LINE_AA,
+        )
+
+    @staticmethod
     def draw_status_header(frame, success, depth_z, last_valid_z, seg_mode, is_locked=False, active_tool="DETECT", camera_side="FRONTAL"):
         h, w = frame.shape[:2]
         cv2.rectangle(frame, (0, 0), (w, 28), (15, 20, 28), -1)
 
         if is_locked:
-            aruco_txt = "ArUco: FROZEN"
+            aruco_txt = "ArUco : FIGÉ"
             aruco_color = (0, 200, 255)
         else:
-            aruco_txt = f"ArUco: {'LOCKED' if success else 'SEARCHING'}"
+            aruco_txt = f"ArUco : {'DÉTECTÉ' if success else 'RECHERCHE'}"
             aruco_color = (0, 255, 0) if success else (0, 0, 255)
 
         cv2.putText(frame, aruco_txt, (10, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, aruco_color, 1)
 
         z_val = depth_z if depth_z is not None else last_valid_z
         z_display = f"{float(np.squeeze(z_val)) * 100.0:.1f} cm" if z_val is not None else "--"
-        cv2.putText(frame, f"Plane Z: {z_display}", (150, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
+        cv2.putText(frame, f"Plan Z : {z_display}", (150, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (220, 220, 220), 1)
 
-        cv2.putText(frame, f"Orient: {camera_side}", (300, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
+        camera_side_labels = {
+            "FRONTAL": "DE FACE",
+            "TOP": "DU DESSUS",
+            "RIGHT": "À DROITE",
+            "LEFT": "À GAUCHE",
+        }
+        side_label = camera_side_labels.get(str(camera_side).upper(), camera_side)
+        cv2.putText(frame, f"Vue : {side_label}", (300, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (255, 255, 0), 1)
 
-        tool_txt = "Tool: PHYSICS" if active_tool == "PHYSICS" else f"Seg: {str(seg_mode)}"
+        tool_txt = "Outil : PHYSIQUE" if active_tool == "PHYSICS" else f"Segmentation : {str(seg_mode)}"
         tool_color = (0, 140, 255) if active_tool == "PHYSICS" else (0, 200, 255)
         cv2.putText(frame, tool_txt, (450, 18), cv2.FONT_HERSHEY_SIMPLEX, 0.45, tool_color, 1)

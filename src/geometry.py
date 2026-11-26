@@ -106,6 +106,106 @@ class MetricGeometry:
         return plane_points_cm.astype(np.float32)
 
     @staticmethod
+    def project_pixels_to_table_cm(points, camera_depth_cm, rvec, tvec, cam_matrix):
+        """Back-project pixels at camera optical-Z depth into table coordinates."""
+        if (
+            points is None
+            or camera_depth_cm is None
+            or camera_depth_cm <= 0.0
+            or rvec is None
+            or tvec is None
+            or cam_matrix is None
+        ):
+            return None
+        try:
+            pixels = np.asarray(points, dtype=np.float64).reshape(-1, 2)
+            intrinsic = np.asarray(cam_matrix, dtype=np.float64).reshape(3, 3)
+            rays_camera = np.linalg.inv(intrinsic) @ np.column_stack(
+                (pixels, np.ones(len(pixels), dtype=np.float64))
+            ).T
+            points_camera_m = rays_camera * (float(camera_depth_cm) / 100.0)
+            rotation, _ = cv2.Rodrigues(
+                np.asarray(rvec, dtype=np.float64).reshape(3, 1)
+            )
+            translation_m = np.asarray(tvec, dtype=np.float64).reshape(3, 1)
+            points_table_cm = (
+                rotation.T @ (points_camera_m - translation_m)
+            ).T * 100.0
+            if not np.isfinite(points_table_cm).all():
+                return None
+            return points_table_cm.astype(np.float32)
+        except (cv2.error, np.linalg.LinAlgError, TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def lowest_image_contour_index(contour):
+        if contour is None:
+            return None
+        try:
+            points = np.asarray(contour, dtype=np.float32).reshape(-1, 2)
+            if len(points) < 3 or not np.isfinite(points).all():
+                return None
+            return int(np.argmax(points[:, 1]))
+        except (TypeError, ValueError):
+            return None
+
+    @staticmethod
+    def scale_footprint_to_dimensions(
+        contour, width_cm, depth_cm, anchor_index=None
+    ):
+        if contour is None:
+            return None
+        try:
+            points = np.asarray(contour, dtype=np.float32).reshape(-1, 2)
+            if len(points) < 3 or not np.isfinite(points).all():
+                return None
+
+            (center_x, center_y), (rect_width, rect_depth), angle_deg = (
+                cv2.minAreaRect(points)
+            )
+            auto_width = max(rect_width, rect_depth)
+            auto_depth = min(rect_width, rect_depth)
+            width_cm = float(width_cm)
+            depth_cm = float(depth_cm)
+            if (
+                auto_width <= 0.0
+                or auto_depth <= 0.0
+                or width_cm <= 0.0
+                or depth_cm <= 0.0
+                or width_cm > auto_width + 0.1
+                or depth_cm > auto_depth + 0.1
+            ):
+                return None
+            width_cm = min(width_cm, auto_width)
+            depth_cm = min(depth_cm, auto_depth)
+
+            angle = np.deg2rad(angle_deg)
+            if rect_width >= rect_depth:
+                width_axis = np.array([np.cos(angle), np.sin(angle)])
+            else:
+                width_axis = np.array([-np.sin(angle), np.cos(angle)])
+            depth_axis = np.array([-width_axis[1], width_axis[0]])
+
+            centered = points - np.array([center_x, center_y], dtype=np.float32)
+            local_width = centered @ width_axis
+            local_depth = centered @ depth_axis
+            scaled = (
+                np.array([center_x, center_y], dtype=np.float32)
+                + np.outer(local_width * (width_cm / auto_width), width_axis)
+                + np.outer(local_depth * (depth_cm / auto_depth), depth_axis)
+            )
+            if anchor_index is not None:
+                anchor_index = int(anchor_index)
+                if anchor_index < 0 or anchor_index >= len(points):
+                    return None
+                scaled += points[anchor_index] - scaled[anchor_index]
+            if not np.isfinite(scaled).all():
+                return None
+            return scaled.astype(np.float32)
+        except (cv2.error, TypeError, ValueError):
+            return None
+
+    @staticmethod
     def plane_points_to_camera_cm(points_cm, rvec, tvec):
         if points_cm is None or rvec is None or tvec is None:
             return None

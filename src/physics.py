@@ -1,11 +1,19 @@
+import numpy as np
+
 from src.physics_2D import PhysicsEngine2D
-from src.physics_3D import PhysicsEngine3D
+from src.physics_3D import BALL_MATERIALS, PhysicsEngine3D
 
 class PhysicsEngine:
     def __init__(self):
         self.engine_2d = PhysicsEngine2D()
         self.engine_3d = PhysicsEngine3D()
         self.mode_3d = False
+        self._gravity = 980.0
+        self._restitution = 0.88
+        self.engine_2d.gravity = self._gravity
+        self.engine_2d.restitution = self._restitution
+        self.engine_3d.gravity_magnitude = self._gravity
+        self.engine_3d.restitution = self._restitution
 
     @property
     def active(self):
@@ -21,33 +29,81 @@ class PhysicsEngine:
 
     @property
     def gravity(self):
-        return self.engine_2d.gravity
+        return self._gravity
 
     @gravity.setter
     def gravity(self, val):
-        self.engine_2d.gravity = val
+        self._gravity = float(val)
+        self.engine_2d.gravity = self._gravity
+        self.engine_3d.gravity_magnitude = self._gravity
+        gravity = self.engine_3d.gravity
+        magnitude = float(np.linalg.norm(gravity))
+        if magnitude > 1e-12:
+            self.engine_3d.gravity = gravity * (self._gravity / magnitude)
 
     @property
     def restitution(self):
-        return self.engine_2d.restitution
+        return self._restitution
 
     @restitution.setter
     def restitution(self, val):
-        self.engine_2d.restitution = val
+        self._restitution = float(val)
+        self.engine_2d.restitution = self._restitution
+        self.engine_3d.restitution = self._restitution
+
+    @property
+    def roughness(self):
+        return self.engine_3d.roughness
+
+    @roughness.setter
+    def roughness(self, val):
+        self.engine_3d.roughness = float(val)
+
+    def set_material(self, material_id):
+        material = BALL_MATERIALS[material_id]
+        self.engine_3d.material = material_id
+        self.roughness = material["roughness"]
+        self.restitution = material["restitution"]
+        return material
 
     def reset(self):
         self.engine_2d.reset()
         self.engine_3d.reset()
+        self.engine_2d.gravity = self._gravity
+        self.engine_2d.restitution = self._restitution
+        self.engine_3d.gravity_magnitude = self._gravity
+        self.engine_3d.restitution = self._restitution
 
-    def spawn_ball(self, u: float, v: float, state, ball_height_cm=None):
+    def spawn_ball(self, u: float, v: float, state, camera_depth_cm=None):
         self.mode_3d = getattr(state, "projection_method", "2D") == "3D"
         locked_target = getattr(state, "locked_target", None)  # 🟢 Extraer objeto seleccionado
 
         if self.mode_3d:
             is_calibrated = getattr(state, "is_calibrated", False)
-            depth_z = getattr(state, "saved_plane_z", getattr(state, "depth_z_cm", 80.0)) if is_calibrated else 80.0
+            raw_depth = (
+                getattr(state, "saved_plane_z", None)
+                if is_calibrated
+                else getattr(state, "last_valid_depth_z", None)
+            )
+            aruco_depth_cm = None
+            if raw_depth is not None:
+                raw_depth = float(raw_depth)
+                aruco_depth_cm = raw_depth * 100.0 if raw_depth < 10.0 else raw_depth
+            depth_z = (
+                float(camera_depth_cm)
+                if camera_depth_cm is not None
+                else aruco_depth_cm
+            )
+            if depth_z is None or depth_z <= 0.0:
+                raise ValueError(
+                    "No hay profundidad ArUco disponible. Detecte o calibre el marcador, o escriba una profundidad."
+                )
             rvec = getattr(state, "saved_rvec", None) if is_calibrated else getattr(state, "last_rvec", None)
             tvec = getattr(state, "saved_tvec", None) if is_calibrated else getattr(state, "last_tvec", None)
+            if rvec is None or tvec is None:
+                raise ValueError(
+                    "Se necesita una pose ArUco válida para calcular la altura del clic respecto a la mesa."
+                )
             frame_shape = getattr(state, "last_frame_shape", (480, 640))
             camera_matrix = (
                 getattr(state, "saved_camera_matrix", None)
@@ -60,11 +116,11 @@ class PhysicsEngine:
                     "cam_matrix",
                     None,
                 )
-            focal_px = (
-                float(camera_matrix[0, 0])
-                if camera_matrix is not None
-                else float(getattr(state, "focal_length_px", getattr(state, "focal_length", 800.0)))
-            )
+            if camera_matrix is None:
+                raise ValueError(
+                    "No hay una matriz de cámara válida para calcular la altura del clic."
+                )
+            focal_px = float(camera_matrix[0, 0])
             camera_side = (
                 getattr(state, "saved_camera_side", state.camera_side)
                 if is_calibrated
@@ -83,7 +139,7 @@ class PhysicsEngine:
                 frame_size=frame_shape,
                 locked_target=locked_target,
                 camera_matrix=camera_matrix,
-                ball_height_cm=ball_height_cm,
+                camera_depth_cm=depth_z,
             )
         else:
             self.engine_2d.spawn_ball(u, v, state=state)

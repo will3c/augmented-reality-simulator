@@ -19,7 +19,7 @@ class PhysicsEngine2D:
         self.current_radius = 20.0  # Radio dinámico según la escala de profundidad
 
         self.gravity = 980.0        # Gravedad
-        self.restitution = 0.75     # Coeficiente de rebote (0.0 a 1.0)
+        self.restitution = 0.88     # Coeficiente de rebote (0.0 a 1.0)
         self.friction = 0.96
 
     def spawn_ball(self, u, v, state):
@@ -73,7 +73,7 @@ class PhysicsEngine2D:
 
     def _update_side_view(self, dt, locked_target, frame_shape):
         # 1. Aplicar Gravedad vertical (Y) e integrar movimiento
-        g_y = 980.0  # cm/s² (o píxeles/s²)
+        g_y = self.gravity
         self.vel[1] += g_y * dt
         self.pos += self.vel * dt
 
@@ -82,7 +82,7 @@ class PhysicsEngine2D:
         # 2. Rebote contra el suelo del frame (borde inferior)
         if self.pos[1] >= h_frame - self.radius_px:
             self.pos[1] = h_frame - self.radius_px
-            self.vel[1] *= -0.7  # Pérdida de energía por rebote
+            self.vel[1] *= -self.restitution
             self.vel[0] *= 0.9   # Fricción lateral
 
         # 3. 🟢 COLISIÓN CON EL CONTORNO REAL DEL OBJETO (LOCKED_TARGET)
@@ -105,7 +105,7 @@ class PhysicsEngine2D:
                     # Reflejar velocidad (Ecuación de rebote elástico)
                     dot = np.dot(self.vel, normal)
                     if dot < 0:  # Solo si se mueve hacia el objeto
-                        self.vel = (self.vel - 1.75 * dot * normal)
+                        self.vel = self.vel - (1.0 + self.restitution) * dot * normal
 
     def _update_top_down_view(self, dt, locked_target, frame_shape):
         """Simulación para vistas cénitales (gravedad hacia el plano Z)."""

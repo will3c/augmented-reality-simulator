@@ -1,3 +1,4 @@
+import threading
 import time
 import cv2
 import numpy as np
@@ -75,7 +76,9 @@ class AppState:
             "is_moving": False,             # Indicateur de mouvement de la balle
             "pos_3d": [0.0, -12.5, 42.1],   # Coordonnées 3D P(x, y, z) en cm
             "vel_3d": [12.4, -45.0, 3.2],   # Vecteur vitesse v(vx, vy, vz) en cm/s
-            "material": "Caoutchouc",      # Matériau: "Caoutchouc", "Billard", "Pâte"
+            "material": "Balle en caoutchouc",
+            "material_id": "rubber",
+            "roughness": 0.62,
             "e_restitution": 0.88,         # Coefficient de restitution élastique e
             "mu_friction": 0.10,           # Coefficient de frottement tangentiel μ
             "gravity_y": 981.0              # Accélération gravitationnelle g (cm/s²)
@@ -98,6 +101,8 @@ class AppState:
         self.otsu_detector = ObstacleDetector()
         self.ml_detector = MLDetector()
         self.physics = PhysicsEngine()
+        self.vtk_renderer = None
+        self.vtk_renderer_lock = threading.Lock()
 
         # ==========================================
         # 3. CONFIGURACIÓN Y CALIBRACIÓN PERSISTENTE (Fijos)
