@@ -1,3 +1,3 @@
-# Interactive Augmented Reality Virtual Sphere Simulation
+# Simulation interactive d’une sphère virtuelle en réalité augmentée
 
-A real-time Augmented Reality (AR) application built in Python that combines computer vision (**OpenCV**) with 3D graphics rendering (**PyVTK**).
+Application de réalité augmentée (RA) en temps réel, développée en Python et combinant la vision par ordinateur (**OpenCV**) au rendu graphique 3D (**PyVTK**).
