@@ -1,10 +1,10 @@
 <!DOCTYPE html>
-<html lang="fr">
+<html lang="fr-CA">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>SYS840 - Moteur métrique de réalité augmentée</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=12">
+    <title>SYS840 – Simulateur de réalité augmentée métrique</title>
+    <link rel="stylesheet" href="/static/css/style.css?v=14">
 </head>
 <body>
     <div class="app-container">      
@@ -13,13 +13,13 @@
         <!-- ================================================================= -->
         <div class="viewport-section">
             <header class="main-header">
-                <h2>SYS840 : Moteur métrique de réalité augmentée</h2>
+                <h2>SYS840 : Simulateur de réalité augmentée métrique</h2>
                 <!-- Indicateur dynamique de l'état du calibrage (mis à jour par JavaScript) -->
-                <span class="badge" id="systemStatus">Pose PnP active</span>
+                <span class="badge" id="systemStatus">Calibration requise</span>
             </header>
             <!-- Conteneur du flux vidéo en temps réel -->
             <div class="video-container">
-                <img id="videoFeed" src="/video_feed" alt="Flux vidéo en temps réel" onclick="onVideoClick(event)">
+                <img id="videoFeed" src="/video_feed" alt="Flux vidéo en direct" onclick="onVideoClick(event)">
             </div>
         </div>
         <!-- ================================================================= -->
@@ -37,63 +37,63 @@
                 <table id="cameraTelemetryTable" class="telemetry-table telemetry-data-table camera-telemetry-table active" role="tabpanel">
                     <thead>
                         <tr>
-                            <th class="col-cam" colspan="4">📷 1. Calibration et caméra (PnP)</th>
+                            <th class="col-cam" colspan="4">📷 1. Calibration de la caméra (PnP)</th>
                         </tr>
                     </thead>
                     <tbody>
                         <tr>
                             <td><strong>État de la pose :</strong></td>
-                            <td><span id="pnpStatus" class="tag-status" title="Indique si le système recherche le marqueur, dispose d’une pose active ou a perdu le marqueur.">Mémorisé</span></td>
+                            <td><span id="pnpStatus" class="tag-status" title="Indique si le système cherche le marqueur, dispose d’une pose active ou a perdu le marqueur.">En mémoire</span></td>
                             <td><strong>État de la calibration :</strong></td>
-                            <td><span id="calibrationStatus" class="tag-status not-calibrated" title="En cours si calibration_running est vrai ; sinon calibrée si is_calibrated est vrai ; sinon non calibrée.">Non calibrée</span></td>
+                            <td><span id="calibrationStatus" class="tag-status not-calibrated" title="Indique si la calibration est en cours, terminée ou non effectuée.">Non effectuée</span></td>
                         </tr>
                         <tr>
                             <td><strong>Pose valide :</strong></td>
-                            <td><span id="camPoseValid" title="Formule : valid = aruco_detected || is_calibrated.">Non</span></td>
+                            <td><span id="camPoseValid" title="La pose est valide si un marqueur ArUco est détecté ou si la calibration est terminée.">Non</span></td>
                             <td><strong>Marqueur ArUco détecté :</strong></td>
-                            <td><span id="arucoDetectionStatus" title="Vrai si une pose ArUco est estimée et qu’au moins un identifiant de marqueur est détecté dans l’image actuelle.">Non</span></td>
+                            <td><span id="arucoDetectionStatus" title="Indique si un marqueur ArUco est détecté dans l’image actuelle.">Non</span></td>
                         </tr>
                         <tr>
                             <td><strong>Profondeur de référence $Z$ :</strong></td>
-                            <td><span id="camZ" title="Profondeur Z de la pose mémorisée ou de la dernière pose valide. Conversion : Z en cm = Z en m × 100 lorsque Z est exprimé en mètres.">45.20 cm</span></td>
-                            <td><strong>Focale de calibration :</strong></td>
-                            <td><span id="camFocalCalibration" title="Valeur de focale configurée pour l’estimateur, exprimée en pixels.">800 px</span></td>
+                            <td><span id="camZ" title="Profondeur de la pose mémorisée ou de la dernière pose valide.">45,20 cm</span></td>
+                            <td><strong>Distance focale calibrée :</strong></td>
+                            <td><span id="camFocalCalibration" title="Distance focale configurée pour l’estimateur, en pixels.">800 px</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Focale ($f_x, f_y$):</strong></td>
-                            <td><span id="camFocal" title="Éléments diagonaux de la matrice intrinsèque K : f_x = K[0,0] et f_y = K[1,1].">(800.0, 800.0) px</span></td>
+                            <td><strong>Distances focales ($f_x, f_y$) :</strong></td>
+                            <td><span id="camFocal" title="Éléments diagonaux de la matrice intrinsèque K : f_x = K[0,0] et f_y = K[1,1].">(800,0; 800,0) px</span></td>
                             <td><strong>Point principal ($c_x, c_y$) :</strong></td>
-                            <td><span id="camPrincipalPoint" title="Point principal de la caméra extrait de K : c_x = K[0,2] et c_y = K[1,2], en pixels.">(320.0, 240.0) px</span></td>
+                            <td><span id="camPrincipalPoint" title="Point principal de la caméra extrait de K, en pixels.">(320,0; 240,0) px</span></td>
                         </tr>
                         <tr>
                             <td><strong>Taille du marqueur :</strong></td>
-                            <td><span id="camMarkerSize" title="Taille physique du marqueur ArUco configurée pour l’estimation de pose, en centimètres.">12.0 cm</span></td>
+                            <td><span id="camMarkerSize" title="Taille physique du marqueur ArUco configurée pour l’estimation de la pose, en centimètres.">12,0 cm</span></td>
                             <td><strong>Inclinaison :</strong></td>
-                            <td><span id="camTilt" title="En supposant la table horizontale, n = R[:,2] est la normale du plan ArUco et v l’axe vertical estimé de la caméra. L’angle caméra-table est θ = arccos(|n·v|).">0,0°</span></td>
+                            <td><span id="camTilt" title="Angle entre la normale au plan ArUco et l’axe vertical de la caméra, en supposant la table horizontale.">0,0°</span></td>
                         </tr>
                         <tr>
                             <td><strong>Orientation de la caméra :</strong></td>
-                            <td><span id="camSide" title="Classée à partir de la normale de la matrice de rotation R obtenue avec le vecteur de Rodrigues r.">FRONTALE</span></td>
+                            <td><span id="camSide" title="Orientation déterminée à partir de la pose estimée du marqueur.">DE FACE</span></td>
                             <td><strong>Position de la caméra (X, Y, Z) :</strong></td>
-                            <td><span id="camPosition" title="Centre de la caméra dans le repère du marqueur : C = -Rᵀt, exprimé en centimètres.">-- cm</span></td>
+                            <td><span id="camPosition" title="Centre de la caméra dans le repère du marqueur, en centimètres.">-- cm</span></td>
                         </tr>
                         <tr>
                             <td><strong>Vecteur $\vec{T} (T_x, T_y, T_z)$ :</strong></td>
-                            <td><span id="camTvec" title="Translation estimée par PnP dans le repère caméra ; les composantes sont converties en centimètres.">(1.2, 3.4, 45.2) cm</span></td>
-                            <td><strong>Vecteur Rot. $\vec{r}$:</strong></td>
-                            <td><span id="camRvec" title="Vecteur de Rodrigues obtenu par PnP ; sa direction donne l’axe de rotation et sa norme l’angle, en radians.">(0.02, -0.15, 0.01) rad</span></td>
+                            <td><span id="camTvec" title="Translation estimée par PnP dans le repère de la caméra, en centimètres.">(1,2; 3,4; 45,2) cm</span></td>
+                            <td><strong>Vecteur de rotation $\vec{r}$ :</strong></td>
+                            <td><span id="camRvec" title="Vecteur de Rodrigues obtenu par PnP; sa direction donne l’axe de rotation et sa norme, l’angle en radians.">(0,02; -0,15; 0,01) rad</span></td>
                         </tr>
                         <tr>
                             <td><strong>Matrice de rotation $R$ :</strong></td>
-                            <td colspan="3"><span id="camRotationMatrix" title="Matrice 3×3 calculée à partir du vecteur r avec la formule de Rodrigues : R = Rodrigues(r).">--</span></td>
+                            <td colspan="3"><span id="camRotationMatrix" title="Matrice 3 × 3 calculée à partir du vecteur de Rodrigues.">--</span></td>
                         </tr>
                         <tr>
                             <td><strong>Couleur des axes :</strong></td>
                             <td colspan="3">
-                                <span class="axis-legend" title="Code couleur des axes dessinés sur l’image de la caméra.">
-                                    <span class="axis-x" title="Axe X : rouge.">X rouge</span>
-                                    <span class="axis-y" title="Axe Y : vert.">Y vert</span>
-                                    <span class="axis-z" title="Axe Z : bleu.">Z bleu</span>
+                                <span class="axis-legend" title="Couleur des axes affichés dans l’image de la caméra.">
+                                    <span class="axis-x" title="Axe X : rouge.">X : rouge</span>
+                                    <span class="axis-y" title="Axe Y : vert.">Y : vert</span>
+                                    <span class="axis-z" title="Axe Z : bleu.">Z : bleu</span>
                                 </span>
                             </td>
                         </tr>
@@ -136,7 +136,7 @@
                             <td><span id="compHVal">--</span></td>
                         </tr>
                         <tr>
-                            <td><strong>Profondeur attribuée (L/Z) :</strong></td>
+                            <td><strong>Profondeur attribuée (P/Z) :</strong></td>
                             <td><span id="compLVal">--</span></td>
                         </tr>
                     </tbody>
@@ -155,19 +155,19 @@
                         </tr>
                         <tr>
                             <td><strong>Position $3D (X, Y, Z) :</strong></td>
-                            <td><span id="ballPos">(0.0, -12.5, 42.1) cm</span></td>
+                            <td><span id="ballPos">(0,0; -12,5; 42,1) cm</span></td>
                         </tr>
                         <tr>
                             <td><strong>Vitesse $\vec{v} (v_x, v_y, v_z)$ :</strong></td>
-                            <td><span id="ballVel">(12.4, -45.0, 3.2) cm/s</span></td>
+                            <td><span id="ballVel">(12,4; -45,0; 3,2) cm/s</span></td>
                         </tr>
                         <tr>
                             <td><strong>Matériau ($e, \mu$) :</strong></td>
-                            <td><span id="ballMaterial">Caoutchouc ($e=0.88, \mu=0.10$)</span></td>
+                            <td><span id="ballMaterial">Caoutchouc ($e=0,88, \mu=0,10$)</span></td>
                         </tr>
                         <tr>
                             <td><strong>Vecteur de gravité $\vec{g}$ :</strong></td>
-                            <td><span id="ballGravity">(0, 981.0, 0) cm/s²</span></td>
+                            <td><span id="ballGravity">(0; 981,0; 0) cm/s²</span></td>
                         </tr>
                     </tbody>
                 </table>
@@ -179,18 +179,18 @@
         <!-- ================================================================= -->
         <aside class="control-panel">
             <header class="panel-header">
-                <h3>⚙️ Tableau de configuration</h3>
+                <h3>⚙️ Panneau de configuration</h3>
             </header>
             <!-- Barre de sélection des modes d’interaction (phases du système) -->
             <div class="tool-selector-bar">
-                <button type="button" id="toolDetectBtn" class="tool-btn active" onclick="switchTool('DETECT')">🎯 1. Détection et inspection</button>
+                <button type="button" id="toolDetectBtn" class="tool-btn disabled" disabled onclick="switchTool('DETECT')">🎯 1. Détection et inspection</button>
                 <button type="button" id="toolBallBtn" class="tool-btn disabled" disabled onclick="switchTool('PHYSICS')">⚽ 2. Simulation physique (balle)</button>
             </div>
             <div class="card highlight-card" id="detectionPanel">
                 <div class="tab-header">
                     <button type="button" class="tab-btn active" id="tabBtnCalib" data-tab="tabCalibration" onclick="switchTab('tabCalibration')">📐 Calibration</button>
-                    <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" onclick="switchTab('tabAlgorithms')">🤖 Algorithmes</button>
-                    <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" onclick="switchTab('tabSelectedObject')">📌 Objet sélectionné</button>
+                    <button type="button" class="tab-btn" id="tabBtnAlgo" data-tab="tabAlgorithms" disabled onclick="switchTab('tabAlgorithms')">🤖 Algorithmes</button>
+                    <button type="button" class="tab-btn" id="tabBtnSelect" data-tab="tabSelectedObject" disabled onclick="switchTab('tabSelectedObject')">📌 Objet sélectionné</button>
                 </div>
 
                 <div id="tabCalibration" class="tab-content">
@@ -207,29 +207,35 @@
 
                     <div class="card-saved-values">
                         <h4 id="calibrationStateTitle">📌 Valeurs de calibration</h4>
-                        <div class="telemetry-row"><span>Focale :</span> <strong id="savedFocalVal">800 px</strong></div>
+                        <div class="telemetry-row"><span>Distance focale :</span> <strong id="savedFocalVal">800 px</strong></div>
                         <div class="telemetry-row"><span>Marqueur :</span> <strong id="savedSizeVal">12,0 cm</strong></div>
-                        <div class="telemetry-row"><span>Inclinaison caméra (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
-                        <div class="telemetry-row"><span>Orientation :</span> <strong id="savedSideVal">FRONTALE</strong></div>
+                        <div class="telemetry-row"><span>Inclinaison de la caméra (θ) :</span> <strong id="savedTiltVal">0,0°</strong></div>
+                        <div class="telemetry-row"><span>Orientation :</span> <strong id="savedSideVal">DE FACE</strong></div>
                     </div>
 
                     <button type="button" id="applyConfigBtn" class="btn-primary" onclick="applyCalibrationAndReset()">
                         ▶️ Démarrer la calibration
                     </button>
                     <p id="calibrationFeedback" class="caption-text" role="status" aria-live="polite" hidden></p>
+                    <p id="calibrationGateStatus" class="caption-text calibration-gate-status" role="status" aria-live="polite">
+                        Terminez la calibration pour déverrouiller les commandes de détection et de simulation.
+                    </p>
                 </div>
 
                 <div id="tabAlgorithms" class="tab-content hidden">
+                    <p id="detectionAvailability" class="caption-text" role="status">
+                        La détection et la sélection des objets seront activées une fois la calibration terminée.
+                    </p>
                     <div class="form-group">
-                        <label for="segModeSelect">Modèle de segmentation :</label>
-                        <select id="segModeSelect" onchange="changeSegMode(this.value)">
+                        <label for="segModeSelect">Méthode de segmentation :</label>
+                        <select id="segModeSelect" disabled onchange="changeSegMode(this.value)">
                             <option value="YOLO" selected>YOLOv8-seg (segmentation par IA)</option>
                             <option value="OTSU">Seuil d’Otsu (traitement classique)</option>
                         </select>
                     </div>                    
                     <!-- Conteneur d'Aperçu du Masque Binaire Otsu (Affiché uniquement en mode OTSU) -->
                     <div id="otsuPreviewContainer" class="otsu-preview-box" style="display: none;">
-                        <p class="preview-label">📷 Masque Binaire en Temps Réel (Otsu $\sigma_B^2$)</p>
+                        <p class="preview-label">📷 Masque binaire en direct (Otsu, $\sigma_B^2$)</p>
                         <div class="preview-img-wrapper">
                             <img id="otsuFeed" src="/otsu_feed" alt="Masque Binaire Otsu" class="preview-img">
                         </div>
@@ -240,18 +246,18 @@
                     <div class="telemetry-block">
                         <div class="telemetry-row highlight-row">
                             <span>État de la sélection :</span>
-                            <strong id="targetStatusVal">Recherche d’un objet…</strong>
+                            <strong id="targetStatusVal">En attente d’un objet…</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Objet verrouillé :</span>
+                            <span>Objet sélectionné :</span>
                             <strong id="targetNameVal">Aucun</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Largeur (W) :</span>
+                            <span>Largeur (L) :</span>
                             <strong id="targetWidthVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
-                            <span>Hauteur (H) :</span>
+                            <span>Petit côté de l’empreinte au sol (H) :</span>
                             <strong id="targetHeightVal">-- cm</strong>
                         </div>
                         <div class="telemetry-row">
@@ -267,43 +273,116 @@
                             <strong id="targetAngleVal">--°</strong>
                         </div>
                     </div>
-                    <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Déverrouiller l’objet</button>
+                    <button type="button" id="unlockBtn" class="btn-secondary" style="margin-top: 12px;" onclick="unlockObject()">🔓 Désélectionner l’objet</button>
                 </div>
             </div>
 
             <div class="card highlight-card-purple hidden" id="simulationPanel">
+                <div class="shared-physics-settings">
+                    <h3>⚙️ Paramètres communs</h3>
+                    <div class="shared-physics-fields">
+                        <div class="form-group">
+                            <label for="gravityInput">Gravité (px/s² en 2D; cm/s² en 3D) :</label>
+                            <input type="number" id="gravityInput" value="980" step="50" disabled onchange="updatePhysicsParams()">
+                        </div>
+                    </div>
+                </div>
+
                 <div class="mode-toggle-group">
-                    <button type="button" class="toggle-btn active" id="btnMode2D" onclick="setProjectionMode('2D')">🖼️ Mode 2D</button>
-                    <button type="button" class="toggle-btn" id="btnMode3D" onclick="setProjectionMode('3D')">🧊 Mode 3D (ArUco)</button>
+                    <button type="button" class="toggle-btn active" id="btnMode2D" disabled onclick="setProjectionMode('2D')">🖼️ Mode 2D</button>
+                    <button type="button" class="toggle-btn" id="btnMode3D" disabled onclick="setProjectionMode('3D')">🧊 Mode 3D (ArUco)</button>
                 </div>
 
 
                 <div id="physicsPanel" class="card highlight-card-orange">
-                    <h3>⚽ 3. Simulation physique de la balle</h3>
-                    <p class="caption-text" style="margin-bottom: 10px;">
-                        Cliquez sur une zone de la vidéo pour lancer la balle et la faire rebondir contre l’objet verrouillé.
-                    </p>
-                    
-                    <div class="form-group">
-                        <label for="ballHeightInput">Hauteur initiale de la balle au-dessus de la table (cm) :</label>
-                        <input type="number" id="ballHeightInput" value="15" min="0" max="500" step="0.5"
-                               title="Par défaut, utilise la dimension H estimée de l’objet verrouillé. Cette estimation est une approximation de sa hauteur réelle.">
+                    <div id="projection3DTabs" class="subtab-header" role="tablist" aria-label="Options 3D" hidden>
+                        <button type="button" class="tab-btn active" id="tabBtnPrism3D" role="tab"
+                                aria-selected="true" aria-controls="panel3DPrism"
+                                onclick="switch3DTab('panel3DPrism')">Configuration du prisme</button>
+                        <button type="button" class="tab-btn" id="tabBtnBall3D" role="tab"
+                                aria-selected="false" aria-controls="panel3DBall"
+                                onclick="switch3DTab('panel3DBall')">Balle</button>
                     </div>
-                    <div class="form-group">
-                        <label for="gravityInput">Gravité (g px/s²) :</label>
-                        <input type="number" id="gravityInput" value="980" step="50" onchange="updatePhysicsParams()">
-                    </div>
-                    <div class="form-group">
-                        <label for="restitutionInput">Rebond / élasticité (de 0,0 à 1,0) :</label>
-                        <input type="number" id="restitutionInput" value="0.75" step="0.05" min="0" max="1.0" onchange="updatePhysicsParams()">
-                    </div>
-                    <button type="button" class="btn-secondary" onclick="resetPhysicsBall()">↺ Réinitialiser la balle</button>
+
+                    <section id="panel3DPrism" class="tab-content hidden" role="tabpanel" hidden>
+                        <div class="form-group" id="objectHeight3DField">
+                            <label for="objectHeightInput">Hauteur du prisme (cm) :</label>
+                            <input type="number" id="objectHeightInput" value="15" min="0" max="500" step="0.5" disabled
+                                   onchange="updateObjectHeight()">
+                            <small class="caption-text" id="objectHeightStatus" role="status">
+                                La hauteur du prisme de collision.
+                            </small>
+                        </div>
+
+                        <div class="form-group" id="objectFootprint3DField">
+                            <label for="objectWidth3DInput">Largeur de la base du prisme (cm) :</label>
+                            <input type="number" id="objectWidth3DInput" min="0.1" max="500" step="0.1"
+                                   disabled onchange="updateObjectFootprint()">
+                            <label for="objectDepth3DInput">Profondeur de la base du prisme (cm) :</label>
+                            <input type="number" id="objectDepth3DInput" min="0.1" max="500" step="0.1"
+                                   disabled onchange="updateObjectFootprint()">
+                            <small class="caption-text" id="objectFootprintStatus" role="status">
+                                Sélectionnez un objet mesuré en unités métriques pour définir sa base.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label>
+                                <input type="checkbox" id="prismVisibleInput" checked disabled
+                                       onchange="updatePrismVisibility()">
+                                Afficher le prisme
+                            </label>
+                            <small class="caption-text" id="prismVisibilityStatus" role="status">
+                                Le prisme est affiché par défaut.
+                            </small>
+                        </div>
+                    </section>
+
+                    <section id="panel3DBall" class="tab-content hidden" role="tabpanel" hidden>
+                        <div class="form-group" id="cameraDepth3DField">
+                            <label for="cameraDepthInput">Profondeur depuis la caméra (Z, cm) :</label>
+                            <input type="number" id="cameraDepthInput" min="0.1" max="500" step="0.5" disabled
+                                   oninput="markCameraDepthEdited()">
+                            <small class="caption-text" id="cameraDepthStatus" role="status">
+                                La profondeur Z mesurée par rapport au marqueur ArUco sera utilisée.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="ballMaterialSelect">Matériau de la balle :</label>
+                            <select id="ballMaterialSelect" disabled onchange="updateBallMaterial()">
+                                <option value="rubber">Balle en caoutchouc</option>
+                                <option value="billiard">Boule de billard</option>
+                                <option value="putty">Pâte amortissante</option>
+                            </select>
+                            <small class="caption-text" id="ballMaterialStatus" role="status">
+                                Le matériau définit la couleur et les valeurs initiales de rugosité et d’élasticité.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="ballRoughnessInput">Rugosité (de 0 à 1) :</label>
+                            <input type="number" id="ballRoughnessInput" value="0.62" min="0" max="1" step="0.01"
+                                   disabled onchange="updateBallRoughness()">
+                            <small class="caption-text">
+                                0 donne une surface lisse; 1, une surface mate.
+                            </small>
+                        </div>
+                        <div class="form-group">
+                            <label for="restitutionInput">Coefficient de rebond (de 0 à 1) :</label>
+                            <input type="number" id="restitutionInput" value="0.88" min="0" max="1" step="0.01"
+                                   disabled onchange="updatePhysicsParams()">
+                            <small class="caption-text">
+                                Ce coefficient est commun aux modes 2D et 3D.
+                            </small>
+                        </div>
+                    </section>
+
+                    <small class="caption-text" id="physicsDropStatus" role="status"></small>
+                    <button type="button" class="btn-secondary" disabled onclick="resetPhysicsBall()">↺ Réinitialiser la balle</button>
                 </div>
             </div>            
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=15"></script>
+    <script src="/static/js/app.js?v=24"></script>
     <script type="text/javascript" id="MathJax-script" async
     src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
 </script>
