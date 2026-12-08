@@ -130,6 +130,43 @@ def index(request: Request):
 def video_feed():
     return StreamingResponse(generate_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
 
+@app.post("/api/camera/frame")
+async def receive_client_camera_frame(request: Request):
+    frame_bytes = await request.body()
+    if not frame_bytes or len(frame_bytes) > 4 * 1024 * 1024:
+        return JSONResponse(
+            status_code=413 if frame_bytes else 400,
+            content={
+                "status": "error",
+                "message": "L’image de la caméra est vide ou dépasse la taille permise.",
+            },
+        )
+
+    frame = cv2.imdecode(
+        np.frombuffer(frame_bytes, dtype=np.uint8),
+        cv2.IMREAD_COLOR,
+    )
+    if frame is None:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "status": "error",
+                "message": "Le fichier reçu n’est pas une image valide.",
+            },
+        )
+
+    state.submit_client_frame(frame)
+    return {
+        "status": "received",
+        "width": int(frame.shape[1]),
+        "height": int(frame.shape[0]),
+    }
+
+@app.post("/api/camera/stop")
+async def stop_client_camera():
+    state.stop_client_camera()
+    return {"status": "stopped"}
+
 @app.get("/otsu_feed")
 def otsu_feed():
     return StreamingResponse(generate_otsu_frames(), media_type="multipart/x-mixed-replace; boundary=frame")
