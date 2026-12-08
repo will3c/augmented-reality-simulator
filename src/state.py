@@ -85,12 +85,12 @@ class AppState:
         }
 
         # ==========================================
-        # 1. VIDEO DEVICE AND CAPTURE.
+        # 1. CLIENT VIDEO FRAME BUFFER.
         # ==========================================
-        self.cap = cv2.VideoCapture(0, cv2.CAP_DSHOW)
-        if not self.cap.isOpened():
-            self.cap = cv2.VideoCapture(0)
-            
+        self.client_frame_condition = threading.Condition()
+        self.latest_client_frame = None
+        self.client_frame_id = 0
+        self.client_camera_active = False
         self.last_frame_shape = (480, 640)
         self.last_time = time.time()
 
@@ -172,6 +172,36 @@ class AppState:
         # 8. PHYSICS SIMULATION COMPONENTS.
         # ==========================================
         self.physics_engine = PhysicsEngine()
+
+    def submit_client_frame(self, frame):
+        with self.client_frame_condition:
+            self.latest_client_frame = frame.copy()
+            self.client_frame_id += 1
+            self.client_camera_active = True
+            self.client_frame_condition.notify_all()
+
+    def wait_for_client_frame(self, last_frame_id, timeout=1.0):
+        with self.client_frame_condition:
+            self.client_frame_condition.wait_for(
+                lambda: (
+                    self.client_camera_active
+                    and self.client_frame_id > last_frame_id
+                ),
+                timeout=timeout,
+            )
+            if (
+                not self.client_camera_active
+                or self.client_frame_id <= last_frame_id
+                or self.latest_client_frame is None
+            ):
+                return last_frame_id, None
+            return self.client_frame_id, self.latest_client_frame.copy()
+
+    def stop_client_camera(self):
+        with self.client_frame_condition:
+            self.client_camera_active = False
+            self.latest_client_frame = None
+            self.client_frame_condition.notify_all()
 
     def sync_camera_state(self):
         raw_depth = self.saved_plane_z if self.is_calibrated else self.last_valid_depth_z

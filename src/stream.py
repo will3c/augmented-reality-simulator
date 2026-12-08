@@ -8,15 +8,12 @@ from src.helpers import get_fixed_tilt_angle, get_calibration_parameters, to_sca
 
 
 def generate_frames():
+    last_frame_id = 0
     while True:
-        if not state.cap.isOpened():
-            time.sleep(0.05)
+        frame_id, frame = state.wait_for_client_frame(last_frame_id)
+        if frame is None:
             continue
-
-        ret, frame = state.cap.read()
-        if not ret or frame is None:
-            time.sleep(0.03)
-            continue
+        last_frame_id = frame_id
 
         now = time.time()
         dt = min(0.04, now - state.last_time)
@@ -152,7 +149,11 @@ def generate_frames():
         except Exception as e:
             print(f"[Erreur de diffusion] {e}")
 
-        _, buffer = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 80])
+        encoded, buffer = cv2.imencode(
+            ".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, 80]
+        )
+        if not encoded:
+            raise RuntimeError("Impossible d’encoder l’image de la caméra.")
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
 
