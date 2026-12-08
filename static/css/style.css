@@ -64,6 +64,30 @@ body {
     border: 1px solid #30363d;
 }
 
+.camera-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.camera-controls .btn-primary,
+.camera-controls .btn-secondary {
+    width: auto;
+    min-width: 150px;
+}
+
+#clientCameraStatus {
+    color: #c9d1d9;
+    font-size: 0.85rem;
+}
+
+#cameraPlaceholder {
+    padding: 16px;
+    color: #8b949e;
+    text-align: center;
+}
+
 #videoFeed {
     max-width: 100%;
     max-height: 100%;

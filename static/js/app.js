@@ -4,6 +4,9 @@ let currentActiveTool = "DETECT";
 let isObjectLocked = false;
 let calibrationActionVersion = 0;
 let latestArucoDepthCm = null;
+let clientCameraStream = null;
+let clientCameraUploadCanvas = null;
+let clientCameraUploadTimer = null;
 
 function formatNumber(value, digits = 1) {
     return new Intl.NumberFormat("fr-CA", {
@@ -1414,9 +1417,136 @@ async function updateStateView() {
 document.addEventListener("DOMContentLoaded", () => {
     window.renderCalibrationUI();
     updateStateView();
+    document.getElementById("startClientCameraBtn")
+        ?.addEventListener("click", startClientCamera);
+    document.getElementById("stopClientCameraBtn")
+        ?.addEventListener("click", stopClientCamera);
     fetch("/api/tool", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ tool: "DETECT" })
     });
 });
+
+function setClientCameraStatus(message) {
+    const status = document.getElementById("clientCameraStatus");
+    if (status) status.textContent = message;
+}
+
+async function startClientCamera() {
+    const startButton = document.getElementById("startClientCameraBtn");
+    const stopButton = document.getElementById("stopClientCameraBtn");
+    const sourceVideo = document.getElementById("clientCameraSource");
+    const videoFeed = document.getElementById("videoFeed");
+    const placeholder = document.getElementById("cameraPlaceholder");
+
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setClientCameraStatus(
+            "La caméra exige une connexion HTTPS (ou localhost) et un navigateur compatible."
+        );
+        return;
+    }
+
+    startButton.disabled = true;
+    setClientCameraStatus("Demande d’accès à la caméra…");
+
+    try {
+        clientCameraStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+                facingMode: { ideal: "environment" },
+                width: { ideal: 640 },
+                height: { ideal: 480 }
+            },
+            audio: false
+        });
+        sourceVideo.srcObject = clientCameraStream;
+        await sourceVideo.play();
+
+        clientCameraUploadCanvas = document.createElement("canvas");
+        videoFeed.src = `/video_feed?client=${Date.now()}`;
+        videoFeed.hidden = false;
+        placeholder.hidden = true;
+        startButton.hidden = true;
+        stopButton.hidden = false;
+        setClientCameraStatus("Caméra active; envoi des images au serveur.");
+        uploadClientCameraFrame();
+    } catch (error) {
+        clientCameraStream?.getTracks().forEach(track => track.stop());
+        clientCameraStream = null;
+        startButton.disabled = false;
+
+        if (error.name === "NotAllowedError" || error.name === "SecurityError") {
+            setClientCameraStatus(
+                "Accès à la caméra refusé. Autorisez la caméra dans les paramètres du navigateur."
+            );
+        } else if (error.name === "NotFoundError") {
+            setClientCameraStatus("Aucune caméra n’a été trouvée sur cet appareil.");
+        } else {
+            setClientCameraStatus(`Impossible d’activer la caméra : ${error.message}`);
+        }
+    }
+}
+
+async function uploadClientCameraFrame() {
+    if (!clientCameraStream) return;
+
+    try {
+        const sourceVideo = document.getElementById("clientCameraSource");
+        const canvas = clientCameraUploadCanvas;
+        const scale = Math.min(
+            1,
+            640 / sourceVideo.videoWidth,
+            480 / sourceVideo.videoHeight
+        );
+        canvas.width = Math.max(1, Math.round(sourceVideo.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(sourceVideo.videoHeight * scale));
+        canvas.getContext("2d").drawImage(
+            sourceVideo, 0, 0, canvas.width, canvas.height
+        );
+
+        const image = await new Promise(resolve =>
+            canvas.toBlob(resolve, "image/jpeg", 0.75)
+        );
+        if (!image) throw new Error("Impossible de préparer l’image.");
+
+        const response = await fetch("/api/camera/frame", {
+            method: "POST",
+            headers: { "Content-Type": "image/jpeg" },
+            body: image
+        });
+        if (!response.ok) {
+            const result = await response.json().catch(() => ({}));
+            throw new Error(result.message || "Le serveur a refusé l’image.");
+        }
+    } catch (error) {
+        setClientCameraStatus(`Erreur d’envoi de l’image : ${error.message}`);
+    } finally {
+        if (clientCameraStream) {
+            clientCameraUploadTimer = setTimeout(uploadClientCameraFrame, 100);
+        }
+    }
+}
+
+async function stopClientCamera() {
+    clearTimeout(clientCameraUploadTimer);
+    clientCameraStream?.getTracks().forEach(track => track.stop());
+    clientCameraStream = null;
+    clientCameraUploadCanvas = null;
+
+    const sourceVideo = document.getElementById("clientCameraSource");
+    const videoFeed = document.getElementById("videoFeed");
+    sourceVideo.srcObject = null;
+    videoFeed.removeAttribute("src");
+    videoFeed.hidden = true;
+    document.getElementById("cameraPlaceholder").hidden = false;
+    document.getElementById("startClientCameraBtn").hidden = false;
+    document.getElementById("startClientCameraBtn").disabled = false;
+    document.getElementById("stopClientCameraBtn").hidden = true;
+    setClientCameraStatus("Caméra arrêtée.");
+
+    try {
+        await fetch("/api/camera/stop", { method: "POST" });
+    } catch (error) {
+        setClientCameraStatus(`Impossible d’arrêter le flux côté serveur : ${error.message}`);
+    }
+}
