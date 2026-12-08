@@ -17,9 +17,22 @@
                 <!-- Dynamic calibration status indicator, updated by JavaScript. -->
                 <span class="badge" id="systemStatus">Calibration requise</span>
             </header>
-            <!-- Real-time video stream container. -->
+            <div class="camera-controls">
+                <button type="button" id="startClientCameraBtn" class="btn-primary">
+                    Activer la caméra
+                </button>
+                <button type="button" id="stopClientCameraBtn" class="btn-secondary" hidden>
+                    Arrêter la caméra
+                </button>
+                <span id="clientCameraStatus" role="status" aria-live="polite">
+                    Activez la caméra pour commencer.
+                </span>
+            </div>
             <div class="video-container">
-                <img id="videoFeed" src="/video_feed" alt="Flux vidéo en direct" onclick="onVideoClick(event)">
+                <p id="cameraPlaceholder">L’image de la caméra apparaîtra ici.</p>
+                <img id="videoFeed" alt="Flux vidéo traité en direct"
+                     onclick="onVideoClick(event)" hidden>
+                <video id="clientCameraSource" autoplay playsinline hidden></video>
             </div>
         </div>
         <!-- ================================================================= -->
@@ -422,7 +435,7 @@
         </aside>
     </div>
 
-    <script src="/static/js/app.js?v=30"></script>
+    <script src="/static/js/app.js?v=31"></script>
     <script type="text/javascript" id="MathJax-script" async
     src="https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-svg.js">
 </script>
