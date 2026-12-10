@@ -1460,6 +1460,12 @@ async function startClientCamera() {
             audio: false
         });
         sourceVideo.srcObject = clientCameraStream;
+        if (sourceVideo.readyState < HTMLMediaElement.HAVE_METADATA) {
+            await new Promise((resolve, reject) => {
+                sourceVideo.addEventListener("loadedmetadata", resolve, { once: true });
+                sourceVideo.addEventListener("error", reject, { once: true });
+            });
+        }
         await sourceVideo.play();
 
         clientCameraUploadCanvas = document.createElement("canvas");
@@ -1492,6 +1498,10 @@ async function uploadClientCameraFrame() {
 
     try {
         const sourceVideo = document.getElementById("clientCameraSource");
+        if (!sourceVideo.videoWidth || !sourceVideo.videoHeight) {
+            clientCameraUploadTimer = setTimeout(uploadClientCameraFrame, 100);
+            return;
+        }
         const canvas = clientCameraUploadCanvas;
         const scale = Math.min(
             1,
@@ -1525,6 +1535,12 @@ async function uploadClientCameraFrame() {
             clientCameraUploadTimer = setTimeout(uploadClientCameraFrame, 100);
         }
     }
+
+    window.addEventListener("pagehide", () => {
+        clearTimeout(clientCameraUploadTimer);
+        clientCameraStream?.getTracks().forEach(track => track.stop());
+        navigator.sendBeacon("/api/camera/stop");
+    });
 }
 
 async function stopClientCamera() {

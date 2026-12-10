@@ -67,6 +67,7 @@ body {
 .camera-controls {
     display: flex;
     align-items: center;
+    flex-wrap: wrap;
     gap: 10px;
     margin-bottom: 10px;
 }
@@ -78,6 +79,7 @@ body {
 }
 
 #clientCameraStatus {
+    flex: 1 1 180px;
     color: #c9d1d9;
     font-size: 0.85rem;
 }
