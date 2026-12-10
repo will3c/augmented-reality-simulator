@@ -1417,6 +1417,14 @@ async function updateStateView() {
 document.addEventListener("DOMContentLoaded", () => {
     window.renderCalibrationUI();
     updateStateView();
+    window.addEventListener("pagehide", () => {
+        clearTimeout(clientCameraUploadTimer);
+        if (clientCameraStream) {
+            clientCameraStream.getTracks().forEach(track => track.stop());
+            navigator.sendBeacon("/api/camera/stop");
+            clientCameraStream = null;
+        }
+    });
     document.getElementById("startClientCameraBtn")
         ?.addEventListener("click", startClientCamera);
     document.getElementById("stopClientCameraBtn")
@@ -1536,11 +1544,6 @@ async function uploadClientCameraFrame() {
         }
     }
 
-    window.addEventListener("pagehide", () => {
-        clearTimeout(clientCameraUploadTimer);
-        clientCameraStream?.getTracks().forEach(track => track.stop());
-        navigator.sendBeacon("/api/camera/stop");
-    });
 }
 
 async function stopClientCamera() {
