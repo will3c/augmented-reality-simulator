@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>SYS840 – Simulateur de réalité augmentée métrique</title>
-    <link rel="stylesheet" href="/static/css/style.css?v=17">
+    <link rel="stylesheet" href="/static/css/style.css?v=18">
 </head>
 <body>
     <div class="app-container">      
@@ -17,17 +17,6 @@
                 <!-- Dynamic calibration status indicator, updated by JavaScript. -->
                 <span class="badge" id="systemStatus">Calibration requise</span>
             </header>
-            <div class="camera-controls">
-                <button type="button" id="startClientCameraBtn" class="btn-primary">
-                    Activer la caméra
-                </button>
-                <button type="button" id="stopClientCameraBtn" class="btn-secondary" hidden>
-                    Arrêter la caméra
-                </button>
-                <span id="clientCameraStatus" role="status" aria-live="polite">
-                    Activez la caméra pour commencer.
-                </span>
-            </div>
             <div class="video-container">
                 <p id="cameraPlaceholder">L’image de la caméra apparaîtra ici.</p>
                 <img id="videoFeed" alt="Flux vidéo traité en direct"
@@ -215,6 +204,17 @@
                 </div>
 
                 <div id="tabCalibration" class="tab-content">
+                    <div class="camera-controls">
+                        <button type="button" id="startClientCameraBtn" class="btn-primary">
+                            Activer la caméra
+                        </button>
+                        <button type="button" id="stopClientCameraBtn" class="btn-secondary" hidden>
+                            Arrêter la caméra
+                        </button>
+                        <span id="clientCameraStatus" role="status" aria-live="polite">
+                            Activez la caméra pour commencer.
+                        </span>
+                    </div>
                     <div class="calibration-inputs">
                         <div class="form-group">
                             <label for="focalInput">Distance focale (px) :</label>
