@@ -93,7 +93,13 @@ class MLDetector:
 
     def detect_obstacles(self, frame, aruco_corners=None):
         h_frame, w_frame = frame.shape[:2]
-        results = self.model(frame, verbose=False, conf=self.conf)
+        results = self.model(
+            frame,
+            verbose=False,
+            conf=self.conf,
+            imgsz=320,
+            max_det=20,
+        )
         valid_obstacles = []
 
         if not results or len(results) == 0:

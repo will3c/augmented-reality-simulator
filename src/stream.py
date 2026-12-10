@@ -6,9 +6,12 @@ from src.renderer import FrameRenderer
 from src.geometry import MetricGeometry
 from src.helpers import get_fixed_tilt_angle, get_calibration_parameters, to_scalar
 
+YOLO_DETECTION_INTERVAL_SECONDS = 0.5
+
 
 def generate_frames():
     last_frame_id = 0
+    last_yolo_detection_time = 0.0
     while True:
         frame_id, frame = state.wait_for_client_frame(last_frame_id)
         if frame is None:
@@ -60,7 +63,8 @@ def generate_frames():
                     state.current_obstacles, otsu_mask = state.otsu_detector.detect_obstacles(frame, corners_mask)
                     if otsu_mask is not None:
                         state.latest_otsu_frame = otsu_mask.copy()
-                else:
+                elif time.monotonic() - last_yolo_detection_time >= YOLO_DETECTION_INTERVAL_SECONDS:
+                    last_yolo_detection_time = time.monotonic()
                     state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
 
             # 4. Update the physics engine.
@@ -159,9 +163,13 @@ def generate_frames():
 
 
 def generate_otsu_frames():
+    last_frame = None
     while True:
         otsu_frame = state.latest_otsu_frame
         if otsu_frame is None:
+            time.sleep(0.05)
+            continue
+        if otsu_frame is last_frame:
             time.sleep(0.05)
             continue
 
@@ -169,6 +177,7 @@ def generate_otsu_frames():
         if not encoded:
             raise RuntimeError("Impossible d’encoder l’image d’aperçu d’Otsu.")
 
+        last_frame = otsu_frame
         yield (b'--frame\r\n'
                b'Content-Type: image/jpeg\r\n\r\n' + buffer.tobytes() + b'\r\n')
         time.sleep(0.03)
