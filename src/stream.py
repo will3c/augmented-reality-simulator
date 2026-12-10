@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import time
 import cv2
 import numpy as np
@@ -7,11 +8,13 @@ from src.geometry import MetricGeometry
 from src.helpers import get_fixed_tilt_angle, get_calibration_parameters, to_scalar
 
 YOLO_DETECTION_INTERVAL_SECONDS = 0.5
+YOLO_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="yolo-detection")
 
 
 def generate_frames():
     last_frame_id = 0
     last_yolo_detection_time = 0.0
+    pending_yolo_detection = None
     while True:
         frame_id, frame = state.wait_for_client_frame(last_frame_id)
         if frame is None:
@@ -63,9 +66,30 @@ def generate_frames():
                     state.current_obstacles, otsu_mask = state.otsu_detector.detect_obstacles(frame, corners_mask)
                     if otsu_mask is not None:
                         state.latest_otsu_frame = otsu_mask.copy()
-                elif time.monotonic() - last_yolo_detection_time >= YOLO_DETECTION_INTERVAL_SECONDS:
-                    last_yolo_detection_time = time.monotonic()
-                    state.current_obstacles, _ = state.ml_detector.detect_obstacles(frame, corners_mask)
+                else:
+                    if (
+                        pending_yolo_detection is not None
+                        and pending_yolo_detection.done()
+                    ):
+                        try:
+                            state.current_obstacles, _ = pending_yolo_detection.result()
+                        except Exception as exc:
+                            print(f"[Erreur de détection YOLO] {exc}")
+                        finally:
+                            pending_yolo_detection = None
+
+                    detection_time = time.monotonic()
+                    if (
+                        pending_yolo_detection is None
+                        and detection_time - last_yolo_detection_time
+                        >= YOLO_DETECTION_INTERVAL_SECONDS
+                    ):
+                        pending_yolo_detection = YOLO_EXECUTOR.submit(
+                            state.ml_detector.detect_obstacles,
+                            frame.copy(),
+                            corners_mask,
+                        )
+                        last_yolo_detection_time = detection_time
 
             # 4. Update the physics engine.
             if state.active_tool == "PHYSICS":
